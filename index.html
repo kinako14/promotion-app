@@ -87,6 +87,11 @@ dialog h2{margin:0}
 #instagram-history{margin-top:16px}
 #directory .row button{font-size:14px}
 #save-error{color:#9b3d2c}
+#save-progress{font-size:14px;color:var(--accent-ink);margin:8px 0;text-align:center}
+#save-notice-title{font-weight:700;font-size:15px;display:block;margin-bottom:3px;color:var(--ink)}
+#save-notice-copy{min-width:0}
+#save-notice[data-state="complete"] #save-notice-title::before{content:"✓ ";color:#25714a}
+#save-notice[data-state="pending"] #save-notice-title::before{content:"✓ ";color:#25714a}
 #save-notice {
   position:fixed;inset-inline:16px;bottom:calc(16px + env(safe-area-inset-bottom));
   z-index:10;width:fit-content;max-width:min(440px,calc(100% - 32px));margin-inline:auto;
@@ -718,11 +723,11 @@ header{flex-wrap:wrap}
 <textarea name="socialPosts" rows="4" maxlength="26500" aria-describedby="social-post-help" placeholder="https://www.instagram.com/reel/…"></textarea></label>
 <small id="social-post-help">1行に1件。複数のインフルエンサーを担当している場合は、各行に「@ユーザー名 投稿URL」と入力してください。投稿先のSNSのユーザー名を使えます。</small>
 <small>登録後、同じユーザー名の実測データが届くと一覧に反映されます。</small>
-<p id="save-error" role="alert"></p><p id="save-login" hidden><a href="#admin-login" target="_top">管理者として再ログイン</a></p>
+<p id="save-progress" role="status" aria-live="polite" hidden><span class="login-spinner" aria-hidden="true"></span> 保存中… そのままお待ちください。</p><p id="save-error" role="alert"></p><p id="save-login" hidden><a href="#admin-login" target="_top">管理者として再ログイン</a></p>
 <div class="row"><button type="button" id="cancel">キャンセル</button><button class="action" id="save">保存する</button></div>
 </form></dialog>
 <div id="save-notice" hidden>
-  <p id="save-notice-message" role="status"></p>
+  <div id="save-notice-copy" role="status" aria-live="polite"><strong id="save-notice-title"></strong><p id="save-notice-message"></p></div>
   <button type="button" id="dismiss-save-notice">閉じる</button>
 </div>
 <form hidden id="admin-logout" action="/admin-logout" method="post" target="_top"><button type="submit">管理者ログアウト</button></form></main>
@@ -1342,15 +1347,28 @@ function socialAccountSections(person, posts, selectedPlatform, partner) {
 const saveNotice = byId('save-notice');
 const dismissSaveNotice = byId('dismiss-save-notice');
 let saveNoticeTimer, saveNoticeVersion=0;
+let profileSaving=false;
+function setProfileSaving(busy){
+  profileSaving=busy;
+  byId('save').disabled=busy;
+  byId('cancel').disabled=busy;
+  byId('save').textContent=busy?'保存中…':'保存する';
+  byId('save-progress').hidden=!busy;
+  if(busy)profile.setAttribute('aria-busy','true');
+  else profile.removeAttribute('aria-busy');
+}
 function hideSaveNotice() {
   saveNoticeVersion++;
   clearTimeout(saveNoticeTimer);
   saveNotice.hidden = true;
+  delete saveNotice.dataset.state;
 }
 dismissSaveNotice.onclick = hideSaveNotice;
 
 function editMember(person) {
+  if(profileSaving)return;
   hideSaveNotice();
+  setProfileSaving(false);
   editing = person;
   profile.reset();
   influencerFields.replaceChildren();
@@ -1376,7 +1394,8 @@ function editMember(person) {
   editor.showModal();
 }
 byId('register').onclick = () => editMember(null);
-byId('cancel').onclick = () => editor.close();
+byId('cancel').onclick = () => {if(!profileSaving)editor.close();};
+editor.addEventListener('cancel',event=>{if(profileSaving)event.preventDefault();});
 function showRoster() {
   const query = byId('find').value.trim().toLowerCase().replace(/^@/,'');
   const salon = byId('salon-filter').value;
@@ -1996,6 +2015,9 @@ async function getRoster() {
 }
 profile.onsubmit = async event => {
   event.preventDefault();
+  if(profileSaving)return;
+  byId('save-error').textContent='';
+  byId('save-login').hidden=true;
   const values = profile.elements;
   const influencers = [...influencerFields.children].map(fieldset => {
     const person = {id:fieldset.dataset.id,is_test:fieldset.querySelector('[data-test]').checked};
@@ -2029,7 +2051,7 @@ profile.onsubmit = async event => {
       ...socialPosts, ...socialPostsOf(editing ?? {}).filter(post =>
         post.platform === 'X' && influencers.some(person => person.id === post.partner))
     ]};
-  byId('save').disabled = true;
+  setProfileSaving(true);
   try {
     const result = await fetch('/api/stylists',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
     byId('save-login').hidden = ![401,403].includes(result.status);
@@ -2043,6 +2065,7 @@ profile.onsubmit = async event => {
       throw Error(body.message || (result.status === 400 ? '名前とInstagramユーザー名を確認してください。' : '保存できませんでした。時間をおいて再度お試しください。'));
     }
     const saved = await result.json();
+    if(!saved.ok)throw Error('保存結果を確認できませんでした。一覧を確認してください。');
     editor.close();
     if (!editing) {
       byId('find').value = '';
@@ -2059,8 +2082,11 @@ profile.onsubmit = async event => {
     saveNotice.hidden = false;
     const version=saveNoticeVersion;
     const message=byId('save-notice-message');
+    const title=byId('save-notice-title');
+    title.textContent=editing?'保存完了':'登録完了';
+    saveNotice.dataset.state=saved.sheetSyncId?'pending':'complete';
     const extra=saved.testRemoved?' テスト記録はアプリから削除しました。Muse側の元データは保持しています。':'';
-    message.textContent='登録情報を保存しました。'+(saved.sheetSyncId?' Museの計測シートへ反映中…':saved.stageOnly?' 連携準備中です。':'')+extra;
+    message.textContent=(saved.sheetSyncId?'Museの計測シートへ反映中…':saved.stageOnly?'連携準備中です。':'登録情報を保存しました。')+extra;
     if(saved.sheetSyncId)void (async()=>{
       for(let i=0;i<12;i++){
         await new Promise(resolve=>setTimeout(resolve,10000));
@@ -2071,21 +2097,24 @@ profile.onsubmit = async event => {
           const state=await response.json();
           if(version!==saveNoticeVersion)return;
           if(state.status==='complete'){
-            message.textContent='登録情報を保存し、Museの計測シートへの反映を確認しました。'+extra;
+            saveNotice.dataset.state='complete';
+            title.textContent=title.textContent+'・連携完了';
+            message.textContent='Museの計測シートにも反映されました。'+extra;
             if(!saved.testRemoved)saveNoticeTimer=setTimeout(hideSaveNotice,5000);
             return;
           }
-          if(state.status==='retrying')message.textContent='登録情報は保存済みです。Museの計測シートへの反映を自動で再試行しています。'+extra;
+          if(state.status==='retrying')message.textContent='Museの計測シートへの反映を自動で再試行しています。'+extra;
         }catch{}
       }
       if(version===saveNoticeVersion)message.textContent='登録情報は保存済みです。Museの計測シートへの反映を引き続き確認しています。'+extra;
     })();
-    await getRoster();
-    loadInstagram();
+    if(!saved.sheetSyncId&&!saved.stageOnly&&!saved.testRemoved)saveNoticeTimer=setTimeout(hideSaveNotice,5000);
+    // Refresh in the background so completion does not wait for SNS data.
+    void getRoster().then(()=>loadInstagram());
   } catch(error) {
-    byId('save-error').textContent = error.message;
+    byId('save-error').textContent = error.message || '保存できませんでした。一覧を確認してから再試行してください。';
   } finally {
-    byId('save').disabled = false;
+    setProfileSaving(false);
   }
 };
 getRoster();
