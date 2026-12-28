@@ -520,7 +520,7 @@ dialog::backdrop {background:#253b526b;}
     </linearGradient>
   </defs>
 </svg>
-<main><p style="margin:8px 0;padding:8px 12px;background:#fff7dc;color:#624700;border-radius:10px;font-size:13px">移行テスト版：登録・編集はこの環境のみ。現在のアプリとMuseには反映されません。</p><header><strong>francesca<span>.</span></strong><a id="admin-login" href="#admin-login" target="_top">管理者ログイン</a><span id="admin-signed-in" hidden style="font-size:12px;color:var(--accent-ink);white-space:nowrap">● 管理者ログイン中</span><button hidden id="register" class="action">＋ 登録</button></header>
+<main><p id="migration-notice" hidden style="margin:8px 0;padding:8px 12px;background:#fff7dc;color:#624700;border-radius:10px;font-size:13px">連携確認中です。登録・編集は一時停止しています。</p><header><strong>francesca<span>.</span></strong><a id="admin-login" href="#admin-login" target="_top">管理者ログイン</a><span id="admin-signed-in" hidden style="font-size:12px;color:var(--accent-ink);white-space:nowrap">● 管理者ログイン中</span><button hidden id="register" class="action">＋ 登録</button></header>
 <section id="campaign-cover" aria-labelledby="campaign-title">
   <h1 id="campaign-title">プロモーション</h1>
 </section>
@@ -730,17 +730,25 @@ header{flex-wrap:wrap}
 
 const PROMOTION_API = 'https://gbicesfhbopfjwtmvhgi.supabase.co/functions/v1/promotion-stage';
 const nativePromotionFetch = window.fetch.bind(window);
-let promotionSession = '';try{promotionSession=sessionStorage.getItem('promotion-stage-session')||'';}catch{}
+const promotionSessionKey='promotion-admin-session-v2';
+let promotionSession='';
+function persistPromotionSession(value){
+  promotionSession=value||'';
+  try{if(value)localStorage.setItem(promotionSessionKey,value);else localStorage.removeItem(promotionSessionKey);}catch{}
+  try{sessionStorage.removeItem('promotion-stage-session');}catch{}
+}
+try{promotionSession=localStorage.getItem(promotionSessionKey)||sessionStorage.getItem('promotion-stage-session')||'';if(promotionSession)persistPromotionSession(promotionSession);}catch{}
+window.addEventListener('storage',event=>{if(event.key===promotionSessionKey){promotionSession=event.newValue||'';void syncAdminSession();}});
 window.fetch = async (input, options={}) => {
   if (typeof input !== 'string' || !/^\/(api\/|admin-)/.test(input)) return nativePromotionFetch(input,options);
   const headers = new Headers(options.headers || {});
   if (promotionSession) headers.set('X-Promotion-Session',promotionSession);
   const response=await nativePromotionFetch(PROMOTION_API+input,{...options,headers,credentials:'omit'});
-  if (input==='/admin-login' && response.ok) {
+  if ((input==='/admin-login'||input==='/admin-session') && response.ok) {
     const data=await response.clone().json();
-    if(data.session){promotionSession=data.session;try{sessionStorage.setItem('promotion-stage-session',promotionSession);}catch{}}
+    if(data.session)persistPromotionSession(data.session);
   }
-  if(input==='/admin-logout' && response.ok){promotionSession='';sessionStorage.removeItem('promotion-stage-session');}
+  if(input==='/admin-logout' && response.ok)persistPromotionSession('');
   return response;
 };
 
@@ -780,6 +788,7 @@ async function syncAdminSession() {
     if(!response.ok)return;
     const data=await response.json();
     if(revision!==adminUiRevision||typeof data.administrator!=='boolean')return;
+    if(!data.administrator)persistPromotionSession('');
     if(administrator&&!data.administrator) {
       setAdminMode(false);
       const message=document.getElementById('admin-message');
@@ -1332,8 +1341,9 @@ function socialAccountSections(person, posts, selectedPlatform, partner) {
 
 const saveNotice = byId('save-notice');
 const dismissSaveNotice = byId('dismiss-save-notice');
-let saveNoticeTimer;
+let saveNoticeTimer, saveNoticeVersion=0;
 function hideSaveNotice() {
+  saveNoticeVersion++;
   clearTimeout(saveNoticeTimer);
   saveNotice.hidden = true;
 }
@@ -2045,11 +2055,31 @@ profile.onsubmit = async event => {
       try{localStorage.removeItem('promotion-recent-instagram');}catch{}
     }
     hideSaveNotice();
-    dismissSaveNotice.hidden = saved.pairsSynced && !saved.testRemoved;
+    dismissSaveNotice.hidden = false;
     saveNotice.hidden = false;
-    byId('save-notice-message').textContent = '登録情報を保存しました。' +
-      (saved.stageOnly ? ' 移行テスト版のみに保存しました。Muse・本番には反映していません。' : saved.pairsSynced ? '' : ' Instagramの計測シートには反映できませんでした。') + (saved.testRemoved?' テスト記録はアプリから削除しました。Muse側の元データ削除は別途必要です。':'');
-    if (saved.pairsSynced && !saved.testRemoved) saveNoticeTimer = setTimeout(hideSaveNotice,4000);
+    const version=saveNoticeVersion;
+    const message=byId('save-notice-message');
+    const extra=saved.testRemoved?' テスト記録はアプリから削除しました。Muse側の元データは保持しています。':'';
+    message.textContent='登録情報を保存しました。'+(saved.sheetSyncId?' Museの計測シートへ反映中…':saved.stageOnly?' 連携準備中です。':'')+extra;
+    if(saved.sheetSyncId)void (async()=>{
+      for(let i=0;i<12;i++){
+        await new Promise(resolve=>setTimeout(resolve,10000));
+        if(version!==saveNoticeVersion)return;
+        try{
+          const response=await fetch('/api/sheet-sync-status?id='+encodeURIComponent(saved.sheetSyncId),{cache:'no-store'});
+          if(!response.ok)continue;
+          const state=await response.json();
+          if(version!==saveNoticeVersion)return;
+          if(state.status==='complete'){
+            message.textContent='登録情報を保存し、Museの計測シートへの反映を確認しました。'+extra;
+            if(!saved.testRemoved)saveNoticeTimer=setTimeout(hideSaveNotice,5000);
+            return;
+          }
+          if(state.status==='retrying')message.textContent='登録情報は保存済みです。Museの計測シートへの反映を自動で再試行しています。'+extra;
+        }catch{}
+      }
+      if(version===saveNoticeVersion)message.textContent='登録情報は保存済みです。Museの計測シートへの反映を引き続き確認しています。'+extra;
+    })();
     await getRoster();
     loadInstagram();
   } catch(error) {
@@ -2177,4 +2207,5 @@ setTimeout(initialLoad,100);
 setTimeout(()=>{if(!document.hidden){if(rosterFailed)getRoster();if(pageMode()!=='people'&&(rankingFailed||Object.values(socialRankings).some(data=>data?.error)))refreshSocialRankings(true);}},25000);
 
 if(promotionSession) void syncAdminSession();
+void nativePromotionFetch(PROMOTION_API+'/health',{cache:'no-store'}).then(r=>r.json()).then(h=>{byId('migration-notice').hidden=h.status==='connected'&&h.sheetWritesEnabled===true;}).catch(()=>{});
 </script></html>
