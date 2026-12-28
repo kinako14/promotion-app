@@ -520,7 +520,7 @@ dialog::backdrop {background:#253b526b;}
     </linearGradient>
   </defs>
 </svg>
-<main><p style="margin:8px 0;padding:8px 12px;background:#fff7dc;color:#624700;border-radius:10px;font-size:13px">移行テスト版：登録・編集はこの環境のみ。現在のアプリとMuseには反映されません。</p><header><strong>francesca<span>.</span></strong><a id="admin-login" href="#admin-login" target="_top">管理者ログイン</a><button hidden id="register" class="action">＋ 登録</button></header>
+<main><p style="margin:8px 0;padding:8px 12px;background:#fff7dc;color:#624700;border-radius:10px;font-size:13px">移行テスト版：登録・編集はこの環境のみ。現在のアプリとMuseには反映されません。</p><header><strong>francesca<span>.</span></strong><a id="admin-login" href="#admin-login" target="_top">管理者ログイン</a><span id="admin-signed-in" hidden style="font-size:12px;color:var(--accent-ink);white-space:nowrap">● 管理者ログイン中</span><button hidden id="register" class="action">＋ 登録</button></header>
 <section id="campaign-cover" aria-labelledby="campaign-title">
   <h1 id="campaign-title">プロモーション</h1>
 </section>
@@ -683,11 +683,11 @@ header{flex-wrap:wrap}
 <button id="back-to-people">‹ 一覧に戻る</button>
 <div id="person-content"></div>
 </section>
-<dialog id="admin-login-dialog" aria-labelledby="admin-login-title">
+<style>.login-spinner{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:login-spin .75s linear infinite;vertical-align:-2px}@keyframes login-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.login-spinner{animation:none}}</style><dialog id="admin-login-dialog" aria-labelledby="admin-login-title">
 <form id="admin-pin-form" action="/admin-login" method="post">
 <h2 id="admin-login-title">管理者ログイン</h2>
 <label>パスワード<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required maxlength="64"></label>
-<p role="alert" id="admin-login-error"></p>
+<p role="status" aria-live="polite" id="admin-login-progress" hidden style="color:var(--accent-ink);font-size:14px;margin:10px 0"><span class="login-spinner" aria-hidden="true"></span> ログイン中…</p><p role="alert" id="admin-login-error"></p>
 <div class="row"><button type="button" id="admin-login-cancel">キャンセル</button><button class="action" type="submit" id="admin-login-submit">ログイン</button></div>
 </form>
 </dialog>
@@ -738,7 +738,7 @@ window.fetch = async (input, options={}) => {
   const response=await nativePromotionFetch(PROMOTION_API+input,{...options,headers,credentials:'omit'});
   if (input==='/admin-login' && response.ok) {
     const data=await response.clone().json();
-    if(data.session){promotionSession=data.session;sessionStorage.setItem('promotion-stage-session',promotionSession);}
+    if(data.session){promotionSession=data.session;try{sessionStorage.setItem('promotion-stage-session',promotionSession);}catch{}}
   }
   if(input==='/admin-logout' && response.ok){promotionSession='';sessionStorage.removeItem('promotion-stage-session');}
   return response;
@@ -749,6 +749,7 @@ let adminUiRevision = 0;
 function updateAdminHeader() {
   for (const id of ['register','admin-logout']) document.getElementById(id).hidden = !administrator;
   document.getElementById('admin-login').hidden = administrator;
+  document.getElementById('admin-signed-in').hidden = !administrator;
 }
 updateAdminHeader();
 function setAdminMode(enabled) {
@@ -791,6 +792,9 @@ const adminDialog = document.getElementById('admin-login-dialog');
 const adminPinForm = document.getElementById('admin-pin-form');
 const adminLoginError = document.getElementById('admin-login-error');
 const adminLoginSubmit = document.getElementById('admin-login-submit');
+const adminLoginProgress = document.getElementById('admin-login-progress');
+const adminLoginCancel = document.getElementById('admin-login-cancel');
+let adminLoginPending=false;
 document.getElementById('admin-login').addEventListener('click',event=>{
   if(typeof adminDialog.showModal!=='function')return;
   event.preventDefault();
@@ -801,27 +805,37 @@ document.getElementById('admin-login').addEventListener('click',event=>{
 for(const link of document.querySelectorAll('a[href="#admin-login"]')) {
   if(link.id!=='admin-login') link.addEventListener('click',e=>{e.preventDefault();document.getElementById('admin-login').click();});
 }
-document.getElementById('admin-login-cancel').onclick=()=>adminDialog.close();
+adminLoginCancel.onclick=()=>{if(!adminLoginPending)adminDialog.close();};
+adminDialog.addEventListener('cancel',event=>{if(adminLoginPending)event.preventDefault();});
 adminPinForm.addEventListener('submit',async event=>{
   event.preventDefault();
+  if(adminLoginPending)return;
+  adminLoginPending=true;
   adminLoginSubmit.disabled=true;
+  adminLoginCancel.disabled=true;
+  adminLoginSubmit.textContent='ログイン中…';
+  adminLoginProgress.hidden=false;
+  adminPinForm.setAttribute('aria-busy','true');
   adminLoginError.textContent='';
   try {
     const response=await fetch('/admin-login',{method:'POST',credentials:'same-origin',cache:'no-store',
-      headers:{Accept:'application/json'},body:new URLSearchParams(new FormData(adminPinForm))});
+      headers:{Accept:'application/json'},body:new URLSearchParams(new FormData(adminPinForm)),signal:AbortSignal.timeout(20000)});
     const result=await response.json().catch(()=>null);
     if(!response.ok||!result?.ok)throw Error(result?.message||'ログインできませんでした。もう一度お試しください。');
     adminPinForm.reset();
     // The server already authenticated the password. Close immediately, preserve loaded data,
     // and switch the current screen to admin mode instead of waiting for sheet preloading.
     adminDialog.close();
-    adminLoginSubmit.disabled=false;
-    adminLoginSubmit.textContent='ログイン';
     setAdminMode(true);
-    void syncAdminSession();
   } catch(error) {
-    adminLoginError.textContent=error.message;
+    adminLoginError.textContent=error.name==='TimeoutError'||error.name==='AbortError'?'接続に時間がかかっています。もう一度お試しください。':error.message;
+  } finally {
+    adminLoginPending=false;
     adminLoginSubmit.disabled=false;
+    adminLoginCancel.disabled=false;
+    adminLoginSubmit.textContent='ログイン';
+    adminLoginProgress.hidden=true;
+    adminPinForm.removeAttribute('aria-busy');
   }
 });
 document.getElementById('admin-logout').addEventListener('submit',async event=>{
