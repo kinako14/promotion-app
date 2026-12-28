@@ -520,7 +520,7 @@ dialog::backdrop {background:#253b526b;}
     </linearGradient>
   </defs>
 </svg>
-<main><p style="margin:8px 0;padding:8px 12px;background:#fff7dc;color:#624700;border-radius:10px;font-size:13px">移行テスト版：閲覧専用・現在のアプリは引き続き利用できます</p><header><strong>francesca<span>.</span></strong><a id="admin-login" href="#admin-login" target="_top">管理者ログイン</a><button hidden id="register" class="action">＋ 登録</button></header>
+<main><p style="margin:8px 0;padding:8px 12px;background:#fff7dc;color:#624700;border-radius:10px;font-size:13px">移行テスト版：登録・編集はこの環境のみ。現在のアプリとMuseには反映されません。</p><header><strong>francesca<span>.</span></strong><a id="admin-login" href="#admin-login" target="_top">管理者ログイン</a><button hidden id="register" class="action">＋ 登録</button></header>
 <section id="campaign-cover" aria-labelledby="campaign-title">
   <h1 id="campaign-title">プロモーション</h1>
 </section>
@@ -2043,7 +2043,7 @@ profile.onsubmit = async event => {
     dismissSaveNotice.hidden = saved.pairsSynced && !saved.testRemoved;
     saveNotice.hidden = false;
     byId('save-notice-message').textContent = '登録情報を保存しました。' +
-      (saved.pairsSynced ? '' : ' Instagramの計測シートには反映できませんでした。') + (saved.testRemoved?' テスト記録はアプリから削除しました。Muse側の元データ削除は別途必要です。':'');
+      (saved.stageOnly ? ' 移行テスト版のみに保存しました。Muse・本番には反映していません。' : saved.pairsSynced ? '' : ' Instagramの計測シートには反映できませんでした。') + (saved.testRemoved?' テスト記録はアプリから削除しました。Muse側の元データ削除は別途必要です。':'');
     if (saved.pairsSynced && !saved.testRemoved) saveNoticeTimer = setTimeout(hideSaveNotice,4000);
     await getRoster();
     loadInstagram();
