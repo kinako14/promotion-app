@@ -562,7 +562,7 @@ header{flex-wrap:wrap}
 <div class="row"><h2>使用量</h2><button id="usage-refresh">更新</button></div>
 <section class="usage-section"><h3>Supabase Pro｜アチーブメントと共通の契約</h3>
 <div id="meters" aria-live="polite">使用量を取得しています…</div>
-<small>データベースの実サイズとディスク全体の使用量は別です。契約全体の正確な請求対象使用量・残り容量は公式画面で確認してください。</small>
+<small>正確な契約全体の使用量・残り容量はSupabase公式画面で確認してください。</small>
 <a href="https://supabase.com/dashboard/org/ywnfkgijkfpdajisgkof/usage" target="_blank" rel="noopener noreferrer">Supabase公式使用量を見る</a>
 </section>
 <section class="usage-section"><h3>契約枠（12月28日の確認値）</h3>
@@ -1141,19 +1141,23 @@ async function readUsage() {
     if(!r.ok)throw Error();
     const d=await r.json(), u=d.promotion;
     meters.replaceChildren();
-    const mb=n=>Number.isFinite(Number(n))?(Number(n)/1000000).toFixed(2)+' MB':'未取得';
-    const values=[['共通データベース実サイズ',mb(d.supabase?.database_bytes)],['プロモーション保存分（キャッシュ含む）',mb(d.supabase?.promotion_bytes)],['プロモーションAPIの処理回数（UTC日付）',Number(u.requests).toLocaleString()+'回']];
+    const valid=n=>n!==null&&n!==undefined&&Number.isFinite(Number(n))&&Number(n)>=0;
+    const mb=n=>valid(n)?(Number(n)/1000000).toFixed(2)+' MB':'未取得';
+    const dbBytes=d.supabase?.database_bytes,limit=8000000000;
+    const difference=valid(dbBytes)?'差分 約'+(Math.max(0,limit-Number(dbBytes))/1e9).toFixed(3)+' GB':'差分 未取得';
+    const values=[
+      ['共通データベース実サイズ',mb(dbBytes),['契約内ディスク枠 8 GB',difference]],
+      ['プロモーション保存分（キャッシュ含む）',mb(d.supabase?.promotion_bytes),['個別上限なし','共通の8 GB枠に含む']],
+      ['プロモーションAPI処理回数（UTC日付）',valid(u?.requests)?Number(u.requests).toLocaleString()+'回':'未取得',['個別回数上限なし']]
+    ];
     const dl=document.createElement('dl');dl.className='usage-breakdown';
-    for(const [label,value] of values){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;dl.append(dt,dd);}
-    const note=document.createElement('small');note.textContent='API処理回数はアプリ内の集計値です（キャッシュ応答等を除く）。Supabaseの請求使用量とは異なります。';
-    meters.append(dl,note);
-    const dbBytes=Number(d.supabase?.database_bytes);
-    if(Number.isFinite(dbBytes)&&dbBytes>=0){
-      const limit=8000000000;
-      const estimated=document.createElement('small');
-      estimated.textContent='参考：8 GBの標準枠とDB実サイズとの差 約'+(Math.max(0,limit-dbBytes)/1e9).toFixed(3)+' GB。実際のディスク残枠とは異なります。';
-      meters.append(estimated);
+    for(const [label,value,details] of values){
+      const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;
+      for(const detail of details){const small=document.createElement('small');small.textContent=detail;dd.append(small);}
+      dl.append(dt,dd);
     }
+    const note=document.createElement('small');note.textContent='8 GBは契約内のディスク枠。差分はDB実サイズからの目安で、実際のディスク残量ではありません。API処理回数はアプリ内集計で、下のEdge Functions月間契約枠とは別の数値です。';
+    meters.append(dl,note);
     renderAvatarUsage();
   }catch{meters.textContent='使用量を取得できませんでした。';}
   finally{byId('usage-refresh').disabled=false;}
