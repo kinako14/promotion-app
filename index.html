@@ -555,29 +555,18 @@ header{flex-wrap:wrap}
 </style>
 <section hidden id="usage-box" class="panel">
 <div class="row"><h2>使用量</h2><button id="usage-refresh">更新</button></div>
-<section class="usage-section"><h3>Supabase契約の使用量</h3><p>移行テスト版。契約全体の現在値・残りはSupabase公式画面で確認できます。</p><dl hidden><dt id="hosting-traffic-estimate"></dt><dt id="hosting-attendance-storage"></dt><dt id="hosting-promotion-storage"></dt><dt id="hosting-storage-estimate"></dt><dt id="hosting-subtotal-estimate"></dt></dl><a href="https://supabase.com/dashboard/org/ywnfkgijkfpdajisgkof/usage" target="_blank" rel="noopener noreferrer">公式使用量を見る</a></section>
-<section class="usage-section" aria-labelledby="cloudflare-usage-title">
-<h3 id="cloudflare-usage-title">Cloudflareの1日ごとの無料枠｜ホームページ＋プロモーションの公開入口</h3>
-<small>12月17日、管理画面で確認した値</small>
-<dl class="usage-breakdown">
-<dt>ホームページ</dt><dd>280回</dd>
-<dt>プロモーション</dt><dd>69回</dd>
-<dt>合計 / 1日の上限</dt><dd><strong>349 / 100,000回</strong></dd>
-<dt>残り</dt><dd>99,651回</dd>
-<dt>プロモーションのDB保存</dt><dd>この枠の使用は0 B</dd>
-<dt>D1 読み込み</dt><dd>0 / 5,000,000行<br><small>残り 5,000,000行</small></dd>
-<dt>D1 書き込み</dt><dd>0 / 100,000行<br><small>残り 100,000行</small></dd>
-<dt>D1 保存容量</dt><dd>0 B / 5 GB<br><small>残り 5 GB</small></dd>
-<dt>R2</dt><dd>未契約</dd>
-</dl>
-<small>Workersの回数とD1の読み書き枠は毎朝9時にリセット。</small>
-<a href="https://dash.cloudflare.com/48b64db11aaab7e80a5833bcdbbe47e2/workers-and-pages" target="_blank" rel="noopener noreferrer">Cloudflareで最新の使用量を見る</a>
+<section class="usage-section"><h3>Supabase Pro｜アチーブメントと共通の契約</h3>
+<div id="meters" aria-live="polite">使用量を取得しています…</div>
+<small>データベースの実サイズとディスク全体の使用量は別です。契約全体の正確な請求対象使用量・残り容量は公式画面で確認してください。</small>
+<a href="https://supabase.com/dashboard/org/ywnfkgijkfpdajisgkof/usage" target="_blank" rel="noopener noreferrer">Supabase公式使用量を見る</a>
 </section>
-<section class="usage-section" aria-labelledby="sites-usage-title">
-<h3 id="sites-usage-title">Supabaseの日次計測｜勤怠＋プロモーションのデータ処理</h3>
-<small>プロモーションのDB保存容量はこの欄だけで計測します。Cloudflare側でプロモーションが使うのは公開入口のリクエスト枠です。</small>
-<div id="meters" aria-live="polite"></div>
-<small>毎朝9時にAPIと読み書きの集計を切り替えます。保存容量はアプリごとの枠です。</small>
+<section class="usage-section"><h3>契約枠（12月28日の確認値）</h3>
+<dl class="usage-breakdown">
+<dt>データ転送</dt><dd>10.285 / 250 GB<br><small>残り 239.715 GB</small></dd>
+<dt>Edge Functions呼び出し</dt><dd>13,696 / 2,000,000回<br><small>残り 1,986,304回</small></dd>
+<dt>ファイル保存</dt><dd>0 / 100 GB</dd>
+<dt>データベースディスク</dt><dd>8 GB（プロジェクトあたりの標準枠）</dd>
+</dl><small>契約枠の使用量は過去の確認時点の数値で、リアルタイムではありません。請求期間：12月13日〜1月13日。</small>
 </section>
 </section>
 
@@ -741,7 +730,7 @@ header{flex-wrap:wrap}
 
 const PROMOTION_API = 'https://gbicesfhbopfjwtmvhgi.supabase.co/functions/v1/promotion-stage';
 const nativePromotionFetch = window.fetch.bind(window);
-let promotionSession = sessionStorage.getItem('promotion-stage-session') || '';
+let promotionSession = '';try{promotionSession=sessionStorage.getItem('promotion-stage-session')||'';}catch{}
 window.fetch = async (input, options={}) => {
   if (typeof input !== 'string' || !/^\/(api\/|admin-)/.test(input)) return nativePromotionFetch(input,options);
   const headers = new Headers(options.headers || {});
@@ -771,7 +760,7 @@ function setAdminMode(enabled) {
   message.hidden=true;
   if(enabled) {
     usageButton.hidden=false;
-    void readUsage();
+    if(!usageBox.hidden)void readUsage();
   } else {
     usageButton.hidden=true;
     usageBox.hidden=true;
@@ -1087,8 +1076,8 @@ function postSections(history, social, month, platform, account, partner, influe
 const byId = id => document.getElementById(id);
 function readFetch(url,options={},timeout=16000) {
   const controller = new AbortController();
-  setTimeout(()=>controller.abort(),timeout);
-  return fetch(url,{...options,signal:controller.signal});
+  const timer=setTimeout(()=>controller.abort(),timeout);
+  return fetch(url,{...options,signal:controller.signal}).finally(()=>clearTimeout(timer));
 }
 const viewingTest = administrator && new URLSearchParams(location.search).get('sheet-preview') === '1';
 function readErrorReason(error) {
@@ -1120,11 +1109,13 @@ async function readUsage() {
     const r=await readFetch('/api/usage',{cache:'no-store'},12000);
     if(!r.ok)throw Error();
     const d=await r.json(), u=d.promotion;
-    for(const id of ['hosting-traffic-estimate','hosting-attendance-storage','hosting-promotion-storage','hosting-storage-estimate','hosting-subtotal-estimate'])byId(id).textContent='Supabase管理画面で確認';
     meters.replaceChildren();
-    const p=document.createElement('p');p.textContent='アプリ内計測：当日 '+Number(u.requests).toLocaleString()+' 回／今月 '+Number(u.monthlyRequests).toLocaleString()+' 回（請求使用量とは別）';
-    const link=document.createElement('a');link.href='https://supabase.com/dashboard/org/ywnfkgijkfpdajisgkof/usage';link.target='_blank';link.rel='noopener noreferrer';link.textContent='Supabaseの契約使用量を確認';
-    meters.append(p,link);
+    const mb=n=>Number.isFinite(Number(n))?(Number(n)/1000000).toFixed(2)+' MB':'未取得';
+    const values=[['共通データベース実サイズ',mb(d.supabase?.database_bytes)],['プロモーション保存分（キャッシュ含む）',mb(d.supabase?.promotion_bytes)],['プロモーションAPIの処理回数（UTC日付）',Number(u.requests).toLocaleString()+'回']];
+    const dl=document.createElement('dl');dl.className='usage-breakdown';
+    for(const [label,value] of values){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;dl.append(dt,dd);}
+    const note=document.createElement('small');note.textContent='API処理回数はアプリ内の集計値です（キャッシュ応答等を除く）。Supabaseの請求使用量とは異なります。';
+    meters.append(dl,note);
   }catch{meters.textContent='使用量を取得できませんでした。';}
   finally{byId('usage-refresh').disabled=false;}
 }
@@ -1133,7 +1124,7 @@ usageButton.onclick = () => {
   if (!usageBox.hidden) readUsage();
 };
 byId('usage-refresh').onclick = readUsage;
-if (administrator) readUsage();
+if (administrator && !usageBox.hidden) readUsage();
 
 const profile = byId('profile');
 const editor = byId('editor');
@@ -1698,7 +1689,7 @@ function showRankings() {
     const amount = delta => metricChangeLabel(delta,unit);
     const title = '<h3>'+label+(all?'':'<small>TOP 3</small>')+'</h3>';
     let content;
-    if (!ranked.length) content = '<p class="empty">'+(sourceData.some(({data})=>data?.error) && !sources.length?'計測データを取得できませんでした。':loaded?'比較できる実測記録がまだありません。':'集計待ち')+'</p>';
+    if (!ranked.length) content = '<p class="empty">'+(sourceData.some(({data})=>data?.error) && !sources.length?'計測データを取得できませんでした。':loaded?'比較できる実測記録がまだありません。':'ランキングを取得しています…')+'</p>';
     else if (all) content = '<div class="rank-list">'+ranked.map(({person,delta},i) => '<button type="button" data-rank-id="'+escapeAttribute(person.id)+'"><span class="rank-position">'+(i+1)+'</span>'+profileAvatar(person.name,person,rankingPlatform)+'<span class="rank-name">'+escapeName(person.name)+'<small>'+escapeName(person.salon)+'</small></span><span class="rank-value">'+amount(delta)+'</span></button>').join('')+'</div>';
     else content = '<div class="rank-podium">'+[1,0,2].map(i => {
       const row = ranked[i];
@@ -2130,29 +2121,45 @@ async function loadInstagram() {
     refreshInstagram.disabled = false;
   }
 }
-function refreshVisibleInstagram(event) {
-  if (document.hidden) return;
-  if (!usageBox.hidden) readUsage();
-  if (event || rosterFailed || !roster.length) getRoster();
-  loadInstagram();
-  loadProfileAvatars();
-  if(pageMode()!=='people')refreshSocialRankings(true);
-  const handle = selectedInstagramHandle(activeStylist());
-  if (handle) loadHistory(handle,true);
-  const selected = activeStylist();
-  if (selected) {loadSocialSnapshots(selected,true);loadFollowerDetails(selected,true);}
-  loadFollowerSummary();
-  if (selected && detail.querySelector('.tiktok-metrics')) loadTikTokMetrics(selected.id);
+let lastVisibleRefresh=0,refreshInProgress=false;
+async function refreshVisibleInstagram(event) {
+  if (document.hidden||refreshInProgress) return;
+  if(event?.type==='visibilitychange'&&Date.now()-lastVisibleRefresh<60000)return;
+  lastVisibleRefresh=Date.now();refreshInProgress=true;
+  try{
+    if (!usageBox.hidden) void readUsage();
+    if (event?.type==='click'||rosterFailed||!roster.length) await getRoster();
+    if(pageMode()!=='people'){
+      refreshSocialRankings(true);
+      for(let i=0;i<40&&socialRankingPending.size;i++)await new Promise(r=>setTimeout(r,300));
+    }
+    await loadInstagram();
+    const selected = activeStylist();
+    const handle = selectedInstagramHandle(selected);
+    if (handle) await loadHistory(handle,true);
+    if (selected) {await loadSocialSnapshots(selected,true);await loadFollowerDetails(selected,true);}
+    await loadProfileAvatars();
+    await loadFollowerSummary();
+    if (selected && detail.querySelector('.tiktok-metrics')) void loadTikTokMetrics(selected.id);
+  }finally{refreshInProgress=false;}
 }
 refreshInstagram.addEventListener('click', refreshVisibleInstagram);
 document.addEventListener('visibilitychange', refreshVisibleInstagram);
 setInterval(refreshVisibleInstagram, 5 * 60 * 1000);
 if(roster.length)showRoster();else showDetail();
 renderFetchStatus();
-if (!initialMeasurements.length) loadInstagram();
-// Ranking is the priority on home/ranking. Heavy auxiliary sheets must not compete on first load.
-if(pageMode()==='people'||activeStylist()){loadProfileAvatars();loadFollowerSummary();}
-else setTimeout(()=>{loadProfileAvatars();loadFollowerSummary();},3500);
+// Render navigation and cached content first. Fetch only what the current screen needs.
+const initialLoad=async()=>{
+  if(pageMode()!=='people'){
+    for(let i=0;i<40&&socialRankingPending.size;i++)await new Promise(r=>setTimeout(r,300));
+  }
+  if(document.hidden)return;
+  await loadInstagram();
+  if(document.hidden)return;
+  await loadProfileAvatars();
+  if(!document.hidden)await loadFollowerSummary();
+};
+setTimeout(initialLoad,100);
 setTimeout(()=>{if(!document.hidden){if(rosterFailed)getRoster();if(pageMode()!=='people'&&(rankingFailed||Object.values(socialRankings).some(data=>data?.error)))refreshSocialRankings(true);}},25000);
 
 if(promotionSession) void syncAdminSession();
