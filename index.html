@@ -1191,43 +1191,60 @@ let rankingPlatform = "instagram";
 let measurements=initialMeasurements.length ? initialMeasurements : (cachedMetrics?.data?.rows??[]);
 let savedAvatars = new Map();
 const failedAvatarUrls=new Map();
-let instagramAvatars=indexInstagramAvatars(measurements);
-for(const row of cachedPublicData('avatars')?.data ?? []) {
-  if(row?.platform && row?.username && row?.image_url) savedAvatars.set(row.platform+'/'+row.username,row);
-}
+// Never hydrate profile images from the six-hour metrics/avatars cache. Metrics remain cached.
+let instagramAvatars=new Map();
+try {localStorage.removeItem('promotion-recent-avatars');}catch{}
 function avatarAccountKey(platform,username) {
-  return platform+'/'+String(username??'').trim().toLowerCase().replace(/^@/,'');
+  const p=String(platform??'').trim().toLowerCase();
+  const user=String(username??'').trim().toLowerCase().replace(/^@/,'');
+  return ['instagram','tiktok','threads'].includes(p)&&/^[a-z0-9_.]{1,50}$/.test(user)?p+'/'+user:null;
+}
+function avatarRecord(url,time) {
+  if(typeof url!=='string'||!url||!Number.isFinite(Date.parse(time)))return null;
+  try{const parsed=new URL(url);if(parsed.protocol!=='https:'||parsed.username||parsed.password)return null;}catch{return null;}
+  return {image_url:url,captured_at:time};
+}
+function putAvatar(map,key,row) {
+  if(!key||!row)return;
+  const old=map.get(key);
+  if(!old||Date.parse(row.captured_at)>Date.parse(old.captured_at))map.set(key,row);
 }
 function indexInstagramAvatars(rows) {
-  const avatars = new Map();
-  for (const row of rows) {
-    const entries = [[row.stylist_username,row.stylist_profile_picture_url],
-      [row.influencer_username,row.influencer_profile_picture_url]];
-    for (const [username,url] of entries) {
-      const key=avatarAccountKey('instagram',username);
-      if (!username || !url || avatars.get(key)?.captured_at >= row.captured_at) continue;
-      avatars.set(key,{image_url:url,captured_at:row.captured_at});
-    }
+  const stylists=new Map(),influencers=new Map();
+  for(const row of rows) {
+    if(row.is_test===true||row.is_test===1||String(row.is_test).toLowerCase()==='true')continue;
+    const time=row.profile_captured_at||row.captured_at;
+    putAvatar(stylists,avatarAccountKey('instagram',row.stylist_username),avatarRecord(row.stylist_profile_picture_url,time));
+    // "own" rows may repeat the stylist as influencer_username; never substitute that field.
+    if(row.link_type==='mention')putAvatar(influencers,avatarAccountKey('instagram',row.influencer_username),avatarRecord(row.influencer_profile_picture_url,time));
   }
-  return avatars;
+  // Prefer the account's explicit stylist record over an influencer-role observation.
+  for(const [key,row] of stylists)influencers.set(key,row);
+  return influencers;
+}
+function indexSocialAvatars(rows) {
+  const map=new Map();
+  for(const row of rows)putAvatar(map,avatarAccountKey(row.platform,row.username),avatarRecord(row.image_url,row.captured_at));
+  return map;
+}
+function avatarSignature(map){
+  return JSON.stringify([...map].map(([key,row])=>[key,row.image_url,row.captured_at]).sort());
 }
 function currentAvatarPhoto(platform,username) {
   const key=avatarAccountKey(platform,username);
   const stored=savedAvatars.get(key);
   const snapshot=instagramAvatars.get(key);
-  const photo=(snapshot && (!stored || snapshot.captured_at > stored.captured_at)) ? snapshot : stored;
+  // Both sources use the exact SNS + username key. On equal timestamps, trust the explicit snapshot field.
+  const photo=(snapshot&&(!stored||Date.parse(snapshot.captured_at)>=Date.parse(stored.captured_at)))?snapshot:stored;
   return photo?.image_url||null;
 }
 function accountAvatarPhoto(account, preferredPlatform) {
-  const candidates = preferredPlatform && preferredPlatform !== 'total'
-    ? [preferredPlatform] : ['instagram','tiktok','threads'];
-  for (const platform of candidates) {
-    const username=account[platform+'_username'];
-    if(!username) continue;
-    const photo=currentAvatarPhoto(platform,username);
-    if(photo&&!failedAvatarUrls.has(photo))return photo;
-  }
-  return null;
+  const platforms=['instagram','tiktok','threads'];
+  const platform=preferredPlatform&&preferredPlatform!=='total'?preferredPlatform:platforms.find(p=>account[p+'_username']);
+  const username=account[platform+'_username'];
+  if(!username)return null;
+  const photo=currentAvatarPhoto(platform,username);
+  return photo&&!failedAvatarUrls.has(photo)?photo:null;
 }
 function profileAvatar(name, account, platform) {
   const photo = accountAvatarPhoto(account,platform);
@@ -1269,13 +1286,11 @@ async function loadProfileAvatars() {
     if(!response.ok) return;
     const rows=await response.json();
     if(!Array.isArray(rows)) return;
-    const next=new Map(rows.map(row=>[avatarAccountKey(row.platform,row.username),row]));
-    const signature=map=>JSON.stringify([...map].map(([key,row])=>[key,row.image_url]).sort());
+    const next=indexSocialAvatars(rows);
     let retry=false;
     for(const [url,at] of failedAvatarUrls)if(Date.now()-at>60000){failedAvatarUrls.delete(url);retry=true;}
-    const changed=signature(next)!==signature(savedAvatars)||retry;
+    const changed=avatarSignature(next)!==avatarSignature(savedAvatars)||retry;
     savedAvatars=next;
-    savePublicData('avatars',rows);
     if(changed && roster.length){showRoster();if(!activeStylist()&&pageMode()!=='people')showRankings();}
     renderAvatarUsage();
   } catch {} finally {loadingAvatars=false;}
@@ -2233,8 +2248,14 @@ async function loadInstagram() {
     const changed = JSON.stringify(measurements) !== JSON.stringify(rows);
     measurements = rows;instagramCached=false;
     if(!showingSheet)savePublicData('instagram',{rows,rankings:growthRankings});
-    if (changed) {instagramAvatars = indexInstagramAvatars(rows);renderAvatarUsage();}
-    if (previousRoster && changed) showRoster();
+    let avatarsChanged=false;
+    if(!showingSheet) {
+      const next=indexInstagramAvatars(rows);
+      avatarsChanged=avatarSignature(next)!==avatarSignature(instagramAvatars);
+      instagramAvatars=next;
+      if(avatarsChanged)renderAvatarUsage();
+    }
+    if (roster.length && (changed||avatarsChanged)) showRoster();
     renderFetchStatus();
     if (pageMode() !== 'people') showRankings();
   } catch (error) {
@@ -2252,7 +2273,8 @@ async function refreshVisibleInstagram(event) {
   lastVisibleRefresh=Date.now();refreshInProgress=true;
   try{
     if (!usageBox.hidden) void readUsage();
-    if (event?.type==='click'||rosterFailed||!roster.length) await getRoster();
+    // Roster changes made on another device must appear automatically as well.
+    await getRoster();
     if(pageMode()!=='people'){
       refreshSocialRankings(true);
       for(let i=0;i<40&&socialRankingPending.size;i++)await new Promise(r=>setTimeout(r,300));
