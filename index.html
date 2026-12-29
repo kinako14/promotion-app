@@ -2289,7 +2289,7 @@ async function refreshVisibleInstagram(event) {
     if (selected && detail.querySelector('.tiktok-metrics')) void loadTikTokMetrics(selected.id);
   }finally{refreshInProgress=false;}
 }
-refreshInstagram.addEventListener('click', refreshVisibleInstagram);
+const refreshStatusStyle=document.createElement('style'); refreshStatusStyle.textContent='#refresh{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:8.2em}#refresh[aria-busy=true]{cursor:wait;opacity:1}#refresh[aria-busy=true]::before{content:"";width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:login-spin .75s linear infinite;flex:none}@media(prefers-reduced-motion:reduce){#refresh[aria-busy=true]::before{animation:none}}'; document.head.append(refreshStatusStyle); function syncRefreshStatus(){const busy=loadingInstagram||refreshInProgress;refreshInstagram.disabled=busy;refreshInstagram.setAttribute('aria-busy',String(busy));refreshInstagram.textContent=busy?'更新中…':'今すぐ更新';} const originalLoadInstagram=loadInstagram;loadInstagram=async function(){const pending=originalLoadInstagram();syncRefreshStatus();try{return await pending;}finally{syncRefreshStatus();}}; const originalRefreshVisible=refreshVisibleInstagram;refreshVisibleInstagram=async function(event){const pending=originalRefreshVisible(event);syncRefreshStatus();try{return await pending;}finally{syncRefreshStatus();}}; syncRefreshStatus(); refreshInstagram.addEventListener('click', refreshVisibleInstagram);
 document.addEventListener('visibilitychange', refreshVisibleInstagram);
 setInterval(refreshVisibleInstagram, 5 * 60 * 1000);
 if(roster.length)showRoster();else showDetail();
