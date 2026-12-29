@@ -510,6 +510,48 @@ dialog {background:var(--paper);border-color:var(--glass-edge);}
 dialog::backdrop {background:#253b526b;}
 #save-notice {background:var(--paper);}
 
+
+/* Dedicated partner experience — restrained violet and cyan optical glass. */
+.detail-role-tabs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:6px;padding:5px;margin:12px 0;border:1px solid #aab8d3;border-radius:14px;background:#a8b5ce45;box-shadow:inset 0 1px 4px #34456818}
+#person-detail .detail-role-tabs a,.detail-role-tabs span{display:flex;align-items:center;justify-content:center;min-height:48px;padding:8px 5px;border:1px solid transparent;border-radius:10px;text-decoration:none;text-align:center;line-height:1.25;font-size:14px;font-weight:700;color:#41526d}
+#person-detail .detail-role-tabs a[aria-current=page]{background:linear-gradient(155deg,#eaf2fa,#d9e6f5);border-color:#a8bcd5;box-shadow:0 2px 6px #364f7422;color:#284364}
+#person-detail .detail-role-tabs a.partner-tab[aria-current=page]{color:#faf4ff;background:linear-gradient(145deg,#624f8d,#39466a);border-color:#b7a3e7;box-shadow:0 2px 8px #7e62b35a}
+.detail-role-tabs span[aria-disabled=true]{opacity:.62}
+.partner-directory{display:grid;gap:10px;margin:14px 0 2px}
+.partner-directory h3{font-size:15px;margin:0;color:#4b4268}
+#person-detail .partner-card,.profile-top.partner-profile,.partner-performance{position:relative;isolation:isolate;overflow:hidden;border:1px solid transparent;border-radius:16px;background:radial-gradient(ellipse at 7% 0%,#9374bc55,transparent 75%),radial-gradient(ellipse at 100% 100%,#518cac33,transparent 65%),linear-gradient(145deg,#34304f,#24283f 65%,#303954) padding-box,linear-gradient(125deg,#e0c7fa,#9a88d0 35%,#7086b2 60%,#a4dbe7) border-box;box-shadow:inset 0 0 0 3px #b3a4d51d,0 5px 14px #3b31542b;color:#f4f1ff}
+#person-detail .partner-card{display:block;padding:14px;text-decoration:none}
+#person-detail .partner-card:hover{filter:brightness(1.08)}
+#person-detail .partner-card:focus-visible,.detail-role-tabs a:focus-visible{outline:2px solid #7058ae;outline-offset:3px}
+.partner-card .partner-kicker,.partner-profile .partner-kicker{color:#ddd0f8;font-weight:700;font-size:12px;letter-spacing:.09em;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.partner-identity{display:flex;gap:13px;align-items:center;min-width:0}
+.partner-identity>div{min-width:0;flex:1}
+.partner-card .avatar,.partner-profile .profile-heading .avatar{width:62px;height:62px;border:2px solid #d7c1ff;background:linear-gradient(145deg,#7d70ae,#3c507b);color:#fff;box-shadow:0 0 0 4px #bba3f329,0 0 15px #bca3f35e;font-size:23px}
+.partner-card strong{display:block;overflow-wrap:anywhere;font-size:18px;line-height:1.35;color:#fff}
+.partner-card small,.partner-profile small,.partner-profile p,.partner-performance small{color:#d3d6ed}
+.partner-card .partner-action{display:block;margin-top:11px;padding-top:10px;border-top:1px solid #c7b6e54a;text-align:center;color:#efe5ff;font-size:14px;font-weight:700}
+.partner-card .partner-status,.partner-profile .partner-status{font-size:12px;font-weight:650;letter-spacing:0;border:1px solid #c4b1eb66;border-radius:6px;padding:3px 7px;color:#eee2ff;background:#bba7ed20}
+.profile-top.partner-profile{padding:18px;margin:0 0 14px}
+.partner-profile .profile-heading{align-items:center;gap:13px;margin:10px 0}
+.partner-profile .profile-heading h2{font-size:clamp(21px,5vw,34px);min-width:0;overflow-wrap:anywhere;color:#fff}
+.partner-profile .partner-handle{display:block;color:#d6d1f3;font-size:14px;overflow-wrap:anywhere}
+.partner-profile p{font-size:13px;line-height:1.6;margin:12px 0 0}
+.partner-select{display:block;margin:10px 0 14px;font-weight:650;color:#493f67}
+.partner-select select{width:100%;margin-top:5px}
+#person-content[data-role=partner] .platform-switch button[aria-pressed=true]{background:linear-gradient(150deg,#eae2f8,#d9e5f3);border-color:#aa98d7;color:#493c70}
+#person-content[data-role=partner] .panel,#person-content[data-role=partner] .month-panel{border-color:#b9acd9;background:linear-gradient(145deg,#f0edf8e8,#e1e8f4e8)}
+#person-content[data-role=partner] .stat{background:linear-gradient(145deg,#f1e9fa,#e0e6f5);border-color:#c6bce2}
+#person-content[data-role=partner] .big-count,#person-content[data-role=partner] .stat b{color:#423461}
+.partner-performance{margin:0 0 15px;padding:16px}
+.partner-performance h3{font-size:17px;color:#f7f2ff;margin:0 0 3px}
+.partner-performance-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 8px}
+.partner-performance-grid div{min-width:0;background:#d5c4f110;border:1px solid #c4b2ee44;border-radius:10px;padding:10px}
+.partner-performance-grid small{display:block;font-size:13px}
+.partner-performance-grid b{display:block;color:#eee5ff;font-size:clamp(19px,4vw,27px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.25;margin:4px 0 0}
+.partner-performance-grid .partner-total-note{font-size:12px;color:#d4d5ed;line-height:1.3}
+.partner-performance>small{font-size:12px;line-height:1.5;display:block}
+@media(min-width:700px){.partner-performance-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.partner-directory{grid-template-columns:repeat(2,minmax(0,1fr))}.partner-directory h3{grid-column:1/-1}}
+
 </style>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
@@ -750,7 +792,9 @@ window.addEventListener('storage',event=>{if(event.key===promotionSessionKey){pr
 window.fetch = async (input, options={}) => {
   if (typeof input !== 'string' || !/^\/(api\/|admin-)/.test(input)) return nativePromotionFetch(input,options);
   const headers = new Headers(options.headers || {});
-  if (promotionSession) headers.set('X-Promotion-Session',promotionSession);
+  const publicRead = (!options.method || options.method==='GET') &&
+    (/^\/api\/(?:stylists|social\/avatars|social\/follower-history|instagram\/snapshots\?source=sheet|social\/rankings\?platform=(?:instagram|tiktok|threads))$/.test(input));
+  if (promotionSession && !publicRead) headers.set('X-Promotion-Session',promotionSession);
   const response=await nativePromotionFetch(PROMOTION_API+input,{...options,headers,credentials:'omit'});
   if ((input==='/admin-login'||input==='/admin-session') && response.ok) {
     const data=await response.clone().json();
@@ -1060,13 +1104,48 @@ function snapshotCard(platform, records, month, waitingMessage) {
   </div>`;
 }
 
-function postSections(history, social, month, platform, account, partner, influencers, waitingMessage) {
+function partnerPerformance(platform,items,followerChange) {
+  const unique = new Map();
+  for (const records of items ?? []) {
+    const post = records.at(-1);
+    const key = post.media_shortcode || post.media_url;
+    if (!key) continue;
+    const previous=unique.get(key);
+    if (!previous || Date.parse(post.captured_at)>=Date.parse(previous.captured_at)) unique.set(key,post);
+  }
+  const latest = [...unique.values()];
+  const total = field => {
+    const values = latest.map(post => post[field]).filter(Number.isFinite);
+    return [values.length ? number(values.reduce((sum,n)=>sum+n,0)) : '—', values.length < latest.length && values.length ? values.length+' / '+latest.length+'件取得' : ''];
+  };
+  const cells = [
+    ['メンション・コラボ投稿',items === null ? '—' : number(latest.length),''],
+    [platform==='Threads'?'合計閲覧数':'合計再生数',...total('views')],
+    ['合計いいね',...total('likes')],
+    ['合計コメント',...total('comments')],
+    ['担当期間のフォロワー増減',followerChange === null ? '—' : metricChangeLabel(followerChange,'人'),'']
+  ];
+  return `<section class="partner-performance"><h3>${escapeName(platform)} のパートナー実績</h3>
+    <small>表示中の投稿記録から集計</small>
+    <div class="partner-performance-grid">${cells.map(([label,value,note])=>`<div><small>${label}</small><b>${value}</b>${note?`<small class="partner-total-note">${note}</small>`:''}</div>`).join('')}</div>
+    <small>各投稿の最新値を1回ずつ集計。フォロワー増減は担当期間内の最初と最後の記録の差（2件以上）。— は記録不足・未取得。</small></section>`;
+}
+function isPartnerCollab(records,partner,instagram) {
+  const post=records.at(-1);
+  if(!post || (instagram ? post.link_type!=='mention' || Boolean(post.is_test)!==Boolean(partner.is_test) : post.linkType!=='collab' || Boolean(partner.is_test)))return false;
+  // The capture time alone is not enough: a scan after assignment can return older,
+  // unrelated posts. Only posts published during the assignment qualify. If a bounded
+  // assignment has no publication timestamp, do not assume it is a collaboration.
+  const published=Date.parse(records.findLast(row=>Number.isFinite(Date.parse(row.post_created_at)))?.post_created_at);
+  return Number.isFinite(published) ? inAssignment(partner,published) : !partner.started_at && !partner.ended_at;
+}
+function postSections(history, social, month, platform, account, partner, influencers, waitingMessage, followerChange = null) {
   const instagram = platform === 'Instagram';
   const feed = social?.[platform.toLowerCase()];
   const key = platform.toLowerCase() + '_username';
   const hasAccount = Boolean(account[key]);
   if (!instagram && (feed?.error || !social && hasAccount)) {
-    return `<section class="panel"><p class="post-empty">${feed?.error ? '記録を読み込めませんでした。' : '記録を読み込み中…'}</p></section>`;
+    return {summary:partner ? partnerPerformance(platform,null,followerChange) : '',content:`<section class="panel"><p class="post-empty">${feed?.error ? '記録を読み込めませんでした。' : '記録を読み込み中…'}</p></section>`};
   }
   const groups = instagram ? [...groupBy(history.map(row=>({...row,assignment_post_key:[row.link_type,row.influencer_username,row.media_shortcode].join('/')})),'assignment_post_key').values()] :
     (feed?.rows ?? []).map(post => {
@@ -1076,7 +1155,12 @@ function postSections(history, social, month, platform, account, partner, influe
         captured_at:point.capturedAt,post_created_at:latest.postCreatedAt
       }));
     });
-  if(partner) {for(let i=groups.length-1;i>=0;i--){groups[i]=groups[i].filter(row=>inAssignment(partner,Date.parse(row.captured_at)));if(!groups[i].length)groups.splice(i,1);}}
+  if(partner) {
+    for(let i=groups.length-1;i>=0;i--){
+      groups[i]=groups[i].filter(row=>inAssignment(partner,Date.parse(row.captured_at)));
+      if(!groups[i].length || !isPartnerCollab(groups[i],partner,instagram))groups.splice(i,1);
+    }
+  }
   const postTime = rows => Date.parse(rows.findLast(row => Number.isFinite(Date.parse(row.post_created_at)))?.post_created_at)
     || Date.parse(rows.at(-1).captured_at);
   groups.sort((a,b) => postTime(b) - postTime(a));
@@ -1099,9 +1183,9 @@ function postSections(history, social, month, platform, account, partner, influe
     const post = records.at(-1);
     return !own(post) && !influencers.some(influencer => influencer[key]?.toLowerCase() === author(post));
   });
-  return (items.length ? cards(items,partner ? 'コラボ投稿' : '本人の投稿') :
+  return {summary:partner ? partnerPerformance(platform,hasAccount && !waitingMessage ? items : items.length ? items : null,followerChange) : '',content:(items.length ? cards(items,partner ? 'メンション・コラボ投稿' : '本人の投稿') :
     `<section class="panel"><p class="post-empty">${hasAccount ? waitingMessage ?? 'まだ投稿の記録がありません。' : platform + 'のアカウントは未登録です。'}</p></section>`) +
-    (unmatched.length ? `<details class="panel" data-key="unassigned:${platform}"><summary>担当未設定のコラボ投稿（${unmatched.length}件）</summary>${cards(unmatched,'コラボ投稿')}</details>` : '');
+    (unmatched.length ? `<details class="panel" data-key="unassigned:${platform}"><summary>担当未設定のコラボ投稿（${unmatched.length}件）</summary>${cards(unmatched,'コラボ投稿')}</details>` : '')};
 }
 
 const byId = id => document.getElementById(id);
@@ -1174,7 +1258,7 @@ const editor = byId('editor');
 const cachedRoster=cachedPublicData('roster');
 let roster=Array.isArray(cachedRoster?.data)?cachedRoster.data:[];
 let rosterFailed=false;
-let rosterRefreshing=Boolean(cachedRoster);
+let rosterRefreshing=true;
 const initialMeasurements = [];
 const initialRankings = null;
 const cachedMetrics=cachedPublicData('instagram');
@@ -1183,6 +1267,7 @@ let instagramCached=Boolean(!initialRankings && cachedMetrics);
 const socialRankings=Object.fromEntries(['tiktok','threads'].map(platform=>[platform,cachedPublicData('ranking-'+platform)?.data??null]));
 growthRankings=cachedPublicData('ranking-instagram')?.data??growthRankings;
 const socialRankingPending=new Set();
+const socialRankingPromises=new Map();
 const socialRankingTimes={};
 let rankingFailed=false;
 let rankingPeriod = "month";
@@ -1250,7 +1335,7 @@ function profileAvatar(name, account, platform) {
   const photo = accountAvatarPhoto(account,platform);
   return `<span class="avatar" aria-hidden="true">${escapeName([...name][0] ?? '')}
     ${photo ? `<img class="profile-avatar-photo" src="${escapeAttribute(photo)}" alt=""
-      loading="eager" decoding="async" referrerpolicy="no-referrer">` : ''}</span>`;
+      loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}</span>`;
 }
 function renderAvatarUsage(){
   const box=byId('avatar-usage');
@@ -1304,7 +1389,7 @@ document.addEventListener('error',event => {
 },true);
 document.addEventListener('load',event=>{if(event.target instanceof HTMLImageElement&&event.target.classList.contains('profile-avatar-photo')){if(failedAvatarUrls.delete(event.target.getAttribute('src')||''))renderAvatarUsage();}},true);
 let editing;
-let previousRoster = '';
+let previousRoster = cachedRoster ? JSON.stringify(roster) : '';
 const histories = new Map();
 const historyRequests = new Map();
 const deltaLabel = value => value == null ? '不明' : (value > 0 ? '+' : '') + number(value) + '人';
@@ -1470,8 +1555,8 @@ function showRoster() {
       [account.display_name ?? '',...socialPlatforms.map(({key}) => account[key])])]
       .some(value => value.toLowerCase().includes(query)));
   const list = byId('roster-list');
-  byId('count').textContent = found.length + ' / ' + roster.length + '人';
-  byId('roster-note').textContent = !roster.length ? (administrator ? '右上の「＋ 登録」から最初のスタイリストを追加できます。' : '登録されたスタイリストはまだいません。') :
+  byId('count').textContent = rosterRefreshing&&!roster.length?'':found.length + ' / ' + roster.length + '人';
+  byId('roster-note').textContent = !roster.length ? (rosterRefreshing?'登録情報を読み込み中…':rosterFailed?'一覧を取得できませんでした。今すぐ更新を押してください。':administrator ? '右上の「＋ 登録」から最初のスタイリストを追加できます。' : '登録されたスタイリストはまだいません。') :
     !found.length ? '条件に合う人がいません。' : '';
   byId('roster-note').hidden = Boolean(found.length);
   list.innerHTML = found.map(p => {
@@ -1481,7 +1566,7 @@ function showRoster() {
     const metricHandle = post?.stylist_username ?? history[0]?.stylist_username;
     const mainAccount = socialPlatforms.map(({key}) => p[key]).find(Boolean);
     const partnerLabel = p.influencers.length ? '<small>担当　'+p.influencers.map(person => escapeName(influencerName(person))+(person.is_test?'（テスト）':'')).join('、')+'</small>':'';
-    const followerValue = (platform,username) => {const row=followerSummary.get(platform+'/'+username);return row?.latest ? followerLabel(row.latest.count)+(row.delta==null?'':'<small>増減 '+deltaLabel(row.delta)+'</small>') : '<small>'+(followerSummaryReady?'計測待ち':'確認中')+'</small>';};
+    const followerValue = (platform,username) => {const row=followerSummary.get(platform+'/'+username);return row?.latest ? followerLabel(row.latest.count)+(row.delta==null?'':'<small>増減 '+deltaLabel(row.delta)+'</small>') : '<small>'+(followerSummaryReady?'計測待ち':followerSummaryFailed?'未取得':'確認中')+'</small>';};
     const postMetricsMarkup = item => '<span class="member-metrics">' +
       [['いいね',item.likes],['コメント',item.comments],['再生',item.views]]
         .map(([label,value]) => '<span><small>' + label + '</small><b>' + displayCount(value) + '</b></span>').join('') + '</span>';
@@ -1572,9 +1657,11 @@ function followerPeriod(points, month, now = Date.now()) {
 const followerDetails = new Map();
 const followerDetailLoading = new Set();
 const followerSelectedMonths = new Map();
-let followerSummary = new Map();
+const cachedFollowers=cachedPublicData('followers')?.data;
+let followerSummary = new Map((Array.isArray(cachedFollowers)?cachedFollowers:[]).map(account=>[account.platform+'/'+account.username,account]));
 let followerSummaryLoading = false;
-let followerSummaryReady = false;
+let followerSummaryReady = Array.isArray(cachedFollowers);
+let followerSummaryFailed = false;
 
 async function loadFollowerSummary() {
   if (followerSummaryLoading) return;
@@ -1585,9 +1672,10 @@ async function loadFollowerSummary() {
     const data = await response.json();
     if (!Array.isArray(data.accounts)) throw Error();
     followerSummary = new Map(data.accounts.map(account=>[account.platform+'/'+account.username,account]));
-    followerSummaryReady = true;
+    followerSummaryReady = true;followerSummaryFailed=false;
+    savePublicData('followers',data.accounts);
     if (roster.length) showRoster();
-  } catch { /* Preserve the last successful values, never manufacture a zero. */ }
+  } catch { followerSummaryFailed=true; if(roster.length)showRoster(); }
   finally {followerSummaryLoading=false;}
 }
 
@@ -1747,10 +1835,12 @@ function getRanked(metric, sources) {
 function refreshSocialRankings(force=false) {
   if(viewingTest)return;
   const platforms=rankingPlatform==='total'?['instagram','tiktok','threads']:[rankingPlatform];
+  const tasks=[];
   for(const platform of platforms) {
-    if(socialRankingPending.has(platform)||(!force && Date.now()-(socialRankingTimes[platform]??0)<5*60000))continue;
+    if(socialRankingPromises.has(platform)){tasks.push(socialRankingPromises.get(platform));continue;}
+    if(!force && Date.now()-(socialRankingTimes[platform]??0)<5*60000)continue;
     socialRankingPending.add(platform);socialRankingTimes[platform]=Date.now();
-    (async()=>{
+    const task=(async()=>{
       try{
         const response=await readFetch('/api/social/rankings?platform='+platform,{cache:'no-store'},29000);
         if(!response.ok)throw Error('Social ranking');
@@ -1763,11 +1853,13 @@ function refreshSocialRankings(force=false) {
         const fallback=old?.periods && old.month===dayKey.format(new Date()).slice(0,7)?{...old,stale:true}:{error:true};
         if(platform==='instagram'){growthRankings=fallback;rankingFailed=true;}else socialRankings[platform]=fallback;
       }finally{
-        socialRankingPending.delete(platform);
+        socialRankingPending.delete(platform);socialRankingPromises.delete(platform);
         if(pageMode()!=='people')showRankings();
       }
     })();
+    socialRankingPromises.set(platform,task);tasks.push(task);
   }
+  return Promise.allSettled(tasks);
 }
 
 function showRankings() {
@@ -1778,7 +1870,7 @@ function showRankings() {
   const sourceData = platforms.map(platform => ({platform,data:platformRankData(platform,monthNow)}));
   const sources = sourceData.filter(({data})=>data?.periods?.[rankingPeriod]).map(({platform,data})=>({platform,period:data.periods[rankingPeriod]}));
   const period = sources[0]?.period;
-  const loaded = sourceData.every(({platform,data})=> data || (!socialRankingPending.has(platform) && socialRankingTimes[platform]));
+  const loaded = (!rosterRefreshing || roster.length>0) && sourceData.every(({platform,data})=> data || (!socialRankingPending.has(platform) && socialRankingTimes[platform]));
   const metricKeys = all ? [rankingMetric] : ['views','followers','likes'];
   byId('ranking-title').textContent = rankingSocialNames[rankingPlatform] + (all ? ' 全員ランキング' : ' 伸びランキング');
   byId('ranking-metrics').hidden = !all;
@@ -1821,6 +1913,28 @@ byId('rank-panels').onclick = event => {
   window.history.pushState({fromList:true},'','#stylist/'+id);
   showDetail();window.scrollTo(0,0);
 };
+function partnerHref(person,partner) {
+  return '#stylist/'+encodeURIComponent(person.id)+(partner?'/influencer/'+encodeURIComponent(partner.id):'');
+}
+function partnerStatus(partner) {
+  return partner.is_test?'テスト':partner.ended_at?'担当終了':'担当中';
+}
+function partnerCard(person,partner) {
+  const handle = socialPlatforms.map(({key})=>partner[key]).find(Boolean);
+  return `<a class="partner-card" href="${partnerHref(person,partner)}" data-influencer-link>
+    <div class="partner-kicker"><span>✧ INFLUENCER PARTNER</span><span class="partner-status">${partnerStatus(partner)}</span></div>
+    <div class="partner-identity">${profileAvatar(influencerName(partner),partner)}
+      <div><strong>${escapeName(influencerName(partner))}</strong>${handle && influencerName(partner)!=='@'+handle?`<small>@${escapeName(handle)}</small>`:''}</div>
+    </div><span class="partner-action">パートナーの実績を見る</span>
+  </a>`;
+}
+function partnerFollowerChange(person,partner,platform) {
+  if(!partner)return null;
+  const key=platform.toLowerCase(), username=partner[key+'_username'];
+  const entry=followerDetails.get(person.id+'/'+person.revision)?.accounts?.find(a=>a.platform===key && a.linkType==='mention' && a.username===username);
+  const points=(entry?.points??[]).filter(point=>inAssignment(partner,point.time)).sort((a,b)=>a.time-b.time);
+  return points.length>=2 && Number.isFinite(points[0].count) && Number.isFinite(points.at(-1).count) ? points.at(-1).count-points[0].count : null;
+}
 function showDetail() {
   const person = activeStylist();
   const mode = pageMode();
@@ -1860,19 +1974,29 @@ function showDetail() {
   const viewKey = profileKey + '/' + (selectedPlatform === 'Instagram' ? handle ?? '' : selectedPlatform);
   const opened = new Set(target.dataset.profile === viewKey ? [...target.querySelectorAll('details[open]')].map(el=>el.dataset.key) : []);
   target.dataset.profile = viewKey;
+  target.dataset.role = partner?'partner':'own';
+  const partners=allInfluencers(person);
+  const preferredPartner=partner??person.influencers[0]??partners[0];
+  const visibleHistory=history.filter(row=>visiblePosts.has(row.media_shortcode));
+  const postView=postSections(visibleHistory,socialSnapshots.get(person.id+'/'+person.revision),saved?.month,selectedPlatform,account,partner,partners,waitingMessage,partnerFollowerChange(person,partner,selectedPlatform));
+  const selectedHandle=partner?.[selectedPlatform.toLowerCase()+'_username'];
   target.innerHTML = `
-    <div class="profile-top">
-      <small>${partner ? '担当スタイリスト　' + escapeName(person.name) : person.salon}</small>
+    <nav class="detail-role-tabs" aria-label="実績の表示対象">
+      <a href="${partnerHref(person)}" data-own-link ${!partner?'aria-current="page"':''}>スタイリスト本人</a>
+      ${preferredPartner?`<a class="partner-tab" href="${partnerHref(person,preferredPartner)}" data-influencer-link ${partner?'aria-current="page"':''}>✧ インフルエンサー</a>`:'<span aria-disabled="true">インフルエンサー未登録</span>'}
+    </nav>
+    ${partner && partners.length>1?`<label class="partner-select">表示するインフルエンサー<select id="detail-partner-select">${partners.map(p=>`<option value="${escapeAttribute(p.id)}"${p.id===partner.id?' selected':''}>${escapeName(influencerName(p))}（${partnerStatus(p)}）</option>`).join('')}</select></label>`:''}
+    <div class="profile-top${partner?' partner-profile':''}">
+      ${partner?`<div class="partner-kicker"><span>✧ INFLUENCER PARTNER</span><span class="partner-status">${partnerStatus(partner)}</span></div>`:''}
+      <small>${partner ? '担当スタイリスト　' + escapeName(person.name) : escapeName(person.salon)}</small>
       <div class="profile-heading">
         ${profileAvatar(partner ? influencerName(partner) : person.name,account,selectedPlatform.toLowerCase())}
-        <h2>${escapeName(partner ? influencerName(partner) : person.name)}</h2>
+        <div><h2>${escapeName(partner ? influencerName(partner) : person.name)}</h2>${partner && selectedHandle && influencerName(partner)!=='@'+selectedHandle?`<span class="partner-handle">@${escapeName(selectedHandle)}</span>`:''}</div>
       </div>
       ${!partner && administrator ? '<button id="edit-current">編集</button>' : ''}
-      ${partner ? `<p>${partner.is_test?'テスト用 · ':''}${partner.ended_at?'過去の担当 · ':''}担当期間：${assignmentDate(partner.started_at)} ～ ${partner.ended_at?assignmentDate(partner.ended_at):'現在'}</p>` : `<div class="partner">現在の担当インフルエンサー
-        <div class="partner-links">${person.influencers.map(influencer =>
-          `<a href="#stylist/${encodeURIComponent(person.id)}/influencer/${encodeURIComponent(influencer.id)}" data-influencer-link>
-            ${profileAvatar(influencerName(influencer),influencer)}${escapeName(influencerName(influencer))}${influencer.is_test?'（テスト）':''}</a>`).join('') || '<b>未登録</b>'}</div></div>
-        ${person.archived_influencers?.length?`<div class="partner">過去の担当インフルエンサー<div class="partner-links">${person.archived_influencers.map(influencer=>`<a href="#stylist/${encodeURIComponent(person.id)}/influencer/${encodeURIComponent(influencer.id)}" data-influencer-link>${escapeName(influencerName(influencer))} <small>${assignmentDate(influencer.started_at)} ～ ${assignmentDate(influencer.ended_at)}</small></a>`).join('')}</div></div>`:''}`}
+      ${partner ? `<p>担当期間：${assignmentDate(partner.started_at)} ～ ${partner.ended_at?assignmentDate(partner.ended_at):'現在'}</p>` : `<div class="partner-directory"><h3>担当インフルエンサー</h3>
+        ${person.influencers.map(influencer=>partnerCard(person,influencer)).join('') || '<small>未登録</small>'}</div>
+        ${person.archived_influencers?.length?`<details class="partner" data-key="archived-partners"><summary>過去の担当インフルエンサー</summary><div class="partner-directory">${person.archived_influencers.map(influencer=>partnerCard(person,influencer)).join('')}</div></details>`:''}`}
     </div>
     <div class="platform-switch" role="group" aria-label="表示するSNS">
       ${socialPlatforms.map(({label,icon}) => `<button type="button" data-platform="${label}" aria-pressed="${label === selectedPlatform}">
@@ -1883,6 +2007,7 @@ function showDetail() {
       (!partner || partner.instagram_username) ? `<label>${partner ? '投稿を確認するスタイリストのInstagram' : '表示するInstagramアカウント'}
       <select id="detail-instagram-account">${handles.map(username =>
         `<option value="${escapeAttribute(username)}"${username === handle ? ' selected' : ''}>@${escapeName(username)}</option>`).join('')}</select></label>` : ''}
+    ${postView.summary}
     ${followerSections(person,partner,selectedPlatform,handle,profileKey)}
     ${selectedPlatform === 'Instagram' && saved?.months?.length ? '<label>投稿の表示月 <select id="history-month">' +
       [...saved.months,'legacy'].map(month => '<option value="' + month + '"' +
@@ -1892,8 +2017,7 @@ function showDetail() {
     ${selectedPlatform === 'Instagram' && fullHistory?.failed ?
       `<p role="status">${compactHistory ? '取得済みの推移を表示しています。' : 'Instagramの履歴を読み込めませんでした。'}
         <button type="button" id="retry-instagram-history">履歴を再読み込み</button></p>` : ''}
-    ${postSections(history.filter(row => visiblePosts.has(row.media_shortcode)),
-      socialSnapshots.get(person.id + '/' + person.revision),saved?.month,selectedPlatform,account,partner,allInfluencers(person),waitingMessage)}
+    ${postView.content}
     ${socialAccountSections(partner ? person : account,socialPosts,selectedPlatform,partner)}
     ${otherPosts.length ? `<details class="panel" data-key="other-posts"><summary>その他の投稿</summary>
       <ul class="social-posts">${otherPosts.map(post => `<li><a href="${escapeAttribute(post.url)}"
@@ -1904,7 +2028,7 @@ function showDetail() {
     button.onclick = () => {
       detailPlatforms.set(profileKey,button.dataset.platform);
       showDetail();
-      target.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+      target.querySelector('[data-platform][aria-pressed="true"]').focus({preventScroll:true});
     };
     if (button.dataset.platform === focusedPlatform) button.focus({preventScroll:true});
   }
@@ -1913,10 +2037,26 @@ function showDetail() {
   for(const button of target.querySelectorAll('[data-follower-retry]')) button.onclick=()=>loadFollowerDetails(person,true);
   for (const item of target.querySelectorAll('details')) item.open = opened.has(item.dataset.key);
   if (administrator && !partner) byId('edit-current').onclick = () => editMember(person);
+  const ownLink=target.querySelector('[data-own-link]');
+  ownLink.onclick=event=>{
+    if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();
+    if(partner)byId('back-to-people').click();
+  };
+  const partnerSelect=byId('detail-partner-select');
+  if(partnerSelect)partnerSelect.onchange=()=>{
+    const next=partners.find(p=>p.id===partnerSelect.value);
+    if(!next)return;
+    window.history.replaceState(window.history.state,'',partnerHref(person,next));
+    showDetail();
+  };
   for (const link of target.querySelectorAll('[data-influencer-link]')) {
     link.onclick = event => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
+      if(link.hash===location.hash)return;
+      const next=partners.find(p=>partnerHref(person,p)===link.hash);
+      if(next && !detailPlatforms.has(person.id+'/'+next.id) && next[selectedPlatform.toLowerCase()+'_username'])detailPlatforms.set(person.id+'/'+next.id,selectedPlatform);
       window.history.replaceState({...window.history.state,detailY:scrollY},'');
       window.history.pushState({fromStylist:true},'',link.hash);
       showDetail();
@@ -1941,8 +2081,8 @@ function showDetail() {
   };
   const monthSelect = byId('history-month');
   if (monthSelect) monthSelect.onchange = () => loadHistory(handle,true,monthSelect.value);
-  if (!fullHistory && handle) loadHistory(handle);
-  loadSocialSnapshots(person);
+  if (selectedPlatform==='Instagram' && !fullHistory && handle) loadHistory(handle);
+  if (selectedPlatform!=='Instagram') loadSocialSnapshots(person);
   loadFollowerDetails(person);
   showTikTokMetrics(person.id);
   if (target.querySelector('.tiktok-metrics') && !tiktokData.has(person.id)) loadTikTokMetrics(person.id);
@@ -2068,7 +2208,7 @@ async function getRoster() {
       if(typeof loadInstagram==='function') loadInstagram();
     }
     roster = data;rosterFailed=false;rosterRefreshing=false;savePublicData('roster',roster);
-    if (encoded !== previousRoster) showRoster();else if(pageMode()!=='people')showRankings();
+    if (encoded !== previousRoster || !roster.length) showRoster();else if(pageMode()!=='people')showRankings();
     previousRoster = encoded;
   } catch {
     if(sequence!==rosterRequest)return;
@@ -2221,7 +2361,7 @@ function renderFetchStatus(failed = false) {
     notes.push('最終取得 ' + capturedLabel.format(new Date(time)));
   }
   if (failed && !time) notes.push('計測データ未取得');
-  instagramStatus.textContent = notes.join(' · ') || '計測データの到着待ち';
+  instagramStatus.textContent = notes.join(' · ') || (loadingInstagram?'最新データ取得中…':'計測データの到着待ち');
 }
 
 function instagramPostKey(row) {
@@ -2231,7 +2371,7 @@ function instagramPostKey(row) {
 async function loadInstagram() {
   if (loadingInstagram) return;
   loadingInstagram = true;
-  refreshInstagram.disabled = true;
+  refreshInstagram.disabled = true;renderFetchStatus();
   try {
     const endpoint = showingSheet ? '/api/instagram/sheet-preview' : '/api/instagram/snapshots?source=sheet';
     const response = await readFetch(endpoint,{cache:'no-store'},18000);
@@ -2274,19 +2414,16 @@ async function refreshVisibleInstagram(event) {
   try{
     if (!usageBox.hidden) void readUsage();
     // Roster changes made on another device must appear automatically as well.
+    const ranking=pageMode()!=='people'?refreshSocialRankings(true):Promise.resolve();
+    const summaries=Promise.allSettled([loadProfileAvatars(),loadFollowerSummary()]);
     await getRoster();
-    if(pageMode()!=='people'){
-      refreshSocialRankings(true);
-      for(let i=0;i<40&&socialRankingPending.size;i++)await new Promise(r=>setTimeout(r,300));
-    }
-    await loadInstagram();
     const selected = activeStylist();
     const handle = selectedInstagramHandle(selected);
-    if (handle) await loadHistory(handle,true);
-    if (selected) {await loadSocialSnapshots(selected,true);await loadFollowerDetails(selected,true);}
-    await loadProfileAvatars();
-    await loadFollowerSummary();
-    if (selected && detail.querySelector('.tiktok-metrics')) void loadTikTokMetrics(selected.id);
+    const tasks=[ranking,summaries,loadInstagram()];
+    if (handle) tasks.push(loadHistory(handle,true));
+    if (selected) tasks.push(loadSocialSnapshots(selected,true),loadFollowerDetails(selected,true));
+    if (selected && detail.querySelector('.tiktok-metrics')) tasks.push(loadTikTokMetrics(selected.id));
+    await Promise.allSettled(tasks);
   }finally{refreshInProgress=false;}
 }
 const refreshStatusStyle=document.createElement('style'); refreshStatusStyle.textContent='#refresh{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:8.2em}#refresh[aria-busy=true]{cursor:wait;opacity:1}#refresh[aria-busy=true]::before{content:"";width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:login-spin .75s linear infinite;flex:none}@media(prefers-reduced-motion:reduce){#refresh[aria-busy=true]::before{animation:none}}'; document.head.append(refreshStatusStyle); function syncRefreshStatus(){const busy=loadingInstagram||refreshInProgress;refreshInstagram.disabled=busy;refreshInstagram.setAttribute('aria-busy',String(busy));refreshInstagram.textContent=busy?'更新中…':'今すぐ更新';} const originalLoadInstagram=loadInstagram;loadInstagram=async function(){const pending=originalLoadInstagram();syncRefreshStatus();try{return await pending;}finally{syncRefreshStatus();}}; const originalRefreshVisible=refreshVisibleInstagram;refreshVisibleInstagram=async function(event){const pending=originalRefreshVisible(event);syncRefreshStatus();try{return await pending;}finally{syncRefreshStatus();}}; syncRefreshStatus(); refreshInstagram.addEventListener('click', refreshVisibleInstagram);
@@ -2295,15 +2432,13 @@ setInterval(refreshVisibleInstagram, 5 * 60 * 1000);
 if(roster.length)showRoster();else showDetail();
 renderFetchStatus();
 // Render navigation and cached content first. Fetch only what the current screen needs.
-const initialLoad=async()=>{
-  if(pageMode()!=='people'){
-    for(let i=0;i<40&&socialRankingPending.size;i++)await new Promise(r=>setTimeout(r,300));
-  }
+const initialLoad=()=>{
   if(document.hidden)return;
-  await loadInstagram();
-  if(document.hidden)return;
-  await loadProfileAvatars();
-  if(!document.hidden)await loadFollowerSummary();
+  // Paint cached roster, ranking and counts first. Independent reads start without
+  // waiting on slow history/ranking requests; the visible screen updates as each arrives.
+  void loadInstagram();
+  void loadFollowerSummary();
+  void loadProfileAvatars();
 };
 setTimeout(initialLoad,100);
 setTimeout(()=>{if(!document.hidden){if(rosterFailed)getRoster();if(pageMode()!=='people'&&(rankingFailed||Object.values(socialRankings).some(data=>data?.error)))refreshSocialRankings(true);}},25000);
@@ -2311,3 +2446,4 @@ setTimeout(()=>{if(!document.hidden){if(rosterFailed)getRoster();if(pageMode()!=
 if(promotionSession) void syncAdminSession();
 void nativePromotionFetch(PROMOTION_API+'/health',{cache:'no-store'}).then(r=>r.json()).then(h=>{byId('migration-notice').hidden=h.status==='connected'&&h.sheetWritesEnabled===true;}).catch(()=>{});
 </script></html>
+
