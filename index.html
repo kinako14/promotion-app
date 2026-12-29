@@ -715,6 +715,29 @@ header{flex-wrap:wrap}
 #ranking-footnote{font-size:13px;line-height:1.65;color:var(--secondary)}
 @media(max-width:370px){.rank-panel{padding:15px 11px 12px}.rank-podium{gap:7px}.rank-slot .rank-name{font-size:13px}.rank-slot .rank-number{font-size:14px}#ranking-home .rank-list button{grid-template-columns:22px 31px minmax(0,1fr) minmax(65px,auto);gap:6px;padding:8px}.rank-list .avatar{width:31px;height:31px}}
 @media(prefers-reduced-motion:no-preference){.rank-slot .rank-plinth,#promotion-nav button,#rank-all{transition:filter .15s,background-color .15s}}
+
+/* Partner ranking: identity and growth first, actual measured counts beneath. */
+#ranking-home .partner-ranking-panel .rank-list .video-rank{grid-template-columns:30px 42px minmax(0,1fr) minmax(65px,36%);gap:9px;padding:13px 11px;align-items:center}
+#ranking-home .partner-ranking-panel .rank-list .video-rank.test-rank{grid-template-columns:42px minmax(0,1fr) minmax(65px,36%)}
+#ranking-home .video-rank .avatar{width:42px;height:42px}
+#ranking-home .video-rank .rank-position{font-size:20px;line-height:1}
+#ranking-home .video-rank .rank-position small{display:block;font-size:11px;margin-top:3px}
+#ranking-home .video-rank .rank-name strong{display:block;font-size:17px;line-height:1.25;color:#fff}
+#ranking-home .video-rank .rank-name small{font-size:12px;line-height:1.4;margin-top:4px;color:#d2dcf2}
+#ranking-home .video-rank .rank-value{max-width:125px}
+#ranking-home .video-rank .rank-value strong{display:block;font-size:clamp(20px,5.8vw,31px);line-height:1.13;font-weight:800;color:#e4d4ff;letter-spacing:-.04em;overflow-wrap:anywhere}
+#ranking-home .video-rank.test-rank .rank-value strong{font-size:clamp(16px,4.5vw,25px)}
+#ranking-home .video-rank .rank-value small{font-size:11px;color:#bddff7;margin-top:3px}
+#ranking-home .video-rank .rank-value .video-growth-caption{color:#c9c5e6;margin:0 0 3px;font-weight:500}
+#ranking-home .video-counts{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;padding:10px 9px;background:#14203853;border:1px solid #b2bada32;border-radius:9px;font-variant-numeric:tabular-nums}
+#ranking-home .video-counts small{display:block;font-size:11px;line-height:1.35;color:#c0cae3;font-weight:500}
+#ranking-home .video-counts b{display:block;font-size:clamp(14px,4.1vw,20px);line-height:1.35;margin-top:3px;overflow-wrap:anywhere;color:#f3f5ff}
+#ranking-home .video-counts em{font-size:11px;font-weight:500;font-style:normal;margin-left:2px}
+#ranking-home .video-count-arrow{color:#a8bbd8;font-size:15px}
+#ranking-home .video-delta{padding-left:8px;border-left:1px solid #b2bada32}
+#ranking-home .video-delta b{color:#c0e9fa}
+#ranking-home .video-rank-explainer{font-size:13px;line-height:1.5;color:#d1d8ed;margin:0 0 13px}
+@media(max-width:370px){#ranking-home .partner-ranking-panel .rank-list .video-rank{grid-template-columns:24px 34px minmax(0,1fr) minmax(58px,36%);gap:6px;padding:10px 8px}#ranking-home .partner-ranking-panel .rank-list .video-rank.test-rank{grid-template-columns:34px minmax(0,1fr) minmax(58px,36%)}#ranking-home .video-rank .avatar{width:34px;height:34px}#ranking-home .video-counts{gap:5px;padding:8px 6px}#ranking-home .video-delta{padding-left:5px}}
 </style>
 <nav id="promotion-nav" aria-label="画面切り替え">
   <button type="button" data-page="home" aria-pressed="true"><span class="menu-icon menu-home" aria-hidden="true"></span><span>ホーム</span></button>
@@ -1931,6 +1954,13 @@ function qualifiedVideoRows(videos,roster){
 function growthRateLabel(rate){
   return Number.isFinite(rate)?(rate>0?'+':'')+rate.toLocaleString('ja-JP',{maximumFractionDigits:1})+'%':'—';
 }
+function videoGrowthMultiple(base,latest){
+  if(!Number.isFinite(base)||base<=0||!Number.isFinite(latest))return null;
+  const ratio=latest/base;
+  if(ratio>0&&ratio<0.01)return '0.01倍未満';
+  if(ratio!==1&&Math.abs(ratio-1)<0.005)return '約1倍';
+  return ratio.toLocaleString('ja-JP',{maximumFractionDigits:2})+'倍';
+}
 function showPartnerRankings(all,monthNow) {
   const platforms=partnerPlatforms(),sources=platforms.map(platform=>({platform,data:partnerVideoRankings[platform]?.month===monthNow?partnerVideoRankings[platform]:null}));
   const available=sources.filter(s=>s.data?.periods?.[rankingPeriod]),period=available[0]?.data?.periods?.[rankingPeriod];
@@ -1945,7 +1975,8 @@ function showPartnerRankings(all,monthNow) {
   const loading=platforms.some(p=>partnerVideoPromises.has(p));
   const failed=platforms.some(p=>partnerVideoFailed.has(p));
   const isThreads=rankingPlatform==='threads';
-  byId('ranking-title').textContent=rankingSocialNames[rankingPlatform]+' コラボ'+(isThreads?'投稿':'動画')+'ランキング';
+  const combined=rankingPlatform==='total';
+  byId('ranking-title').textContent=rankingSocialNames[rankingPlatform]+' コラボ'+(isThreads||combined?'投稿':'動画')+'の伸び';
   byId('ranking-metrics').hidden=true;
   byId('rank-all').hidden=all;
   byId('rank-all').textContent='全コラボ投稿のランキングを見る';
@@ -1954,20 +1985,23 @@ function showPartnerRankings(all,monthNow) {
     const latest=rows.filter(r=>r.platform===platform).map(r=>r.capturedAt).filter(Number.isFinite);
     return rankingSocialNames[platform]+': '+(latest.length?'最終計測 '+capturedLabel.format(new Date(Math.max(...latest)))+(data?.incomplete?'（一部履歴未取得）':''):partnerVideoPromises.has(platform)?'読み込み中…':partnerVideoFailed.has(platform)?'計測データ未取得':'計測待ち');
   }).join(' · ');
-  byId('ranking-footnote').textContent='担当期間内のコラボ'+(isThreads?'投稿の閲覧数':'動画の再生数')+'の伸び率＝（最新値－基準値）÷ 基準値 × 100。基準値は期間開始前の直近記録、なければ期間内の最初の記録。基準が0回・比較記録不足は順位外。テスト投稿・過去の担当は通常順位に含めません。'+(rankingPlatform==='total'?' 総合にはThreadsの投稿閲覧数も含めます。':'');
+  byId('ranking-footnote').textContent='選んだ期間の開始前の直近記録（なければ期間内の初回記録）と最新記録を比較。100回→1,000回なら10倍（+900%）。基準が0回・比較記録不足は順位外です。'+(combined?' 総合にはThreadsの投稿閲覧数も含みます。':'');
   const item=(row,i,unranked=false)=>{
     const {person,partner,platform,username,rate,delta,base,latest,publishedAt}=row;
     const handle='@'+username,name=partner.display_name||handle;
     const date=Number.isFinite(publishedAt)?postDateLabel.format(new Date(publishedAt)):'投稿日不明';
-    const counts=(base===null?'—':number(base))+' → '+number(latest)+'回';
+    const multiple=Number.isFinite(rate)?videoGrowthMultiple(base,latest):null;
+    const unit=platform==='threads'?'閲覧数':'再生数';
     const change=Number.isFinite(delta)?metricChangeLabel(delta,'回'):'比較記録待ち';
-    return '<button class="video-rank '+(unranked?'test-rank':'')+'" type="button" data-rank-id="'+escapeAttribute(person.id)+'" data-rank-partner="'+escapeAttribute(partner.id)+'" data-rank-video-platform="'+platform+'">'+(unranked?'':'<span class="rank-position">'+(i+1)+'</span>')+profileAvatar(name,partner,platform)+'<span class="rank-name">'+escapeName(person.name)+' 担当<small>'+escapeName(name)+(name!==handle?' · '+escapeName(handle):'')+'</small><small>'+rankingSocialNames[platform]+' · '+date+'</small><small>'+counts+'</small></span><span class="rank-value">'+growthRateLabel(rate)+'<small>'+change+'</small></span></button>';
+    const metric=multiple??(Number.isFinite(delta)?'順位外':'計測待ち');
+    const rateText=multiple?growthRateLabel(rate):base===0&&Number.isFinite(delta)?'基準が0回':'比較記録不足';
+    return '<button class="video-rank '+(unranked?'test-rank':'')+'" type="button" data-rank-id="'+escapeAttribute(person.id)+'" data-rank-partner="'+escapeAttribute(partner.id)+'" data-rank-video-platform="'+platform+'">'+(unranked?'':'<span class="rank-position">'+(i+1)+'<small>位</small></span>')+profileAvatar(name,partner,platform)+'<span class="rank-name"><strong>'+escapeName(person.name)+'</strong><small>担当：'+escapeName(name)+(name!==handle?' · '+escapeName(handle):'')+'</small><small>'+rankingSocialNames[platform]+' · '+date+'</small></span><span class="rank-value"><small class="video-growth-caption">'+(multiple?'伸び':'計測状況')+'</small><strong>'+metric+'</strong><small>'+rateText+'</small></span><span class="video-counts"><span><small>基準'+unit+'</small><b>'+(base===null?'—':number(base))+'<em>回</em></b></span><span class="video-count-arrow" aria-hidden="true">→</span><span><small>最新'+unit+'</small><b>'+number(latest)+'<em>回</em></b></span><span class="video-delta"><small>増減</small><b>'+change+'</b></span></span></button>';
   };
   const empty=rosterRefreshing&&!roster.length?'登録情報を読み込み中…':!registered.length?'本登録のインフルエンサーはまだいません。':loading?'ランキングを取得しています…':failed&&!available.length?'計測データを取得できませんでした。':'比較できるコラボ投稿がまだありません。';
   const content=normal.length?'<div class="rank-list">'+(all?normal:normal.slice(0,3)).map((row,i)=>item(row,i)).join('')+'</div>':'<p class="empty">'+empty+'</p>';
   const pendingContent=pending.length?'<section class="rank-panel partner-ranking-panel"><h3>順位外の投稿</h3><div class="rank-list">'+(all?pending:pending.slice(0,3)).map(row=>item(row,0,true)).join('')+'</div><div class="rank-panel-footer">基準値0回または比較記録不足</div></section>':'';
   const testContent=tests.length?'<section class="rank-panel partner-ranking-panel"><h3>テスト計測</h3><div class="rank-list">'+tests.map(row=>item(row,0,true)).join('')+'</div><div class="rank-panel-footer">通常ランキングには含みません</div></section>':testRegistered?'<section class="rank-panel partner-ranking-panel"><h3>テスト計測</h3><p class="empty">'+(loading?'読み込み中…':'比較記録待ち')+'</p></section>':'';
-  byId('rank-panels').innerHTML='<section class="rank-panel primary partner-ranking-panel"><h3>'+(isThreads?'閲覧数':'再生数')+'の伸び率'+(all?'':'<small>TOP 3</small>')+'</h3>'+content+'<div class="rank-panel-footer">比較可能 '+normal.length+'件</div></section>'+pendingContent+testContent;
+  byId('rank-panels').innerHTML='<section class="rank-panel primary partner-ranking-panel"><h3>'+(isThreads?'閲覧数':combined?'再生・閲覧数':'再生数')+'の伸び率'+(all?'':'<small>TOP 3</small>')+'</h3><p class="video-rank-explainer">基準から何倍になったかで順位が決まります。</p>'+content+'<div class="rank-panel-footer">比較可能 '+normal.length+'件</div></section>'+pendingContent+testContent;
 }
 
 function showRankings() {
