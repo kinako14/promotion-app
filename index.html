@@ -1321,7 +1321,7 @@ let rankingPeriod = "month";
 let rankingMetric = "views";
 let rankingPlatform = "instagram";
 let rankingRole="stylist";
-const partnerVideoRankings=Object.fromEntries(['instagram','tiktok','threads'].map(platform=>[platform,cachedPublicData('partner-video-'+platform)?.data??null]));
+const partnerVideoRankings=Object.fromEntries(['instagram','tiktok','threads'].map(platform=>[platform,cachedPublicData('partner-video-first-'+platform)?.data??null]));
 const partnerVideoPromises=new Map(),partnerVideoTimes=new Map(),partnerVideoFailed=new Set();let partnerRankingFailed=false;
 let measurements=initialMeasurements.length ? initialMeasurements : (cachedMetrics?.data?.rows??[]);
 let savedAvatars = new Map();
@@ -1927,9 +1927,9 @@ function refreshPartnerRanking(force=false) {
         const response=await readFetch('/api/social/partner-video-rankings?platform='+platform,{cache:'no-store'},29000);
         if(!response.ok)throw Error('Partner video rankings');
         const data=await response.json();
-        if(data.platform!==platform||data.month!==dayKey.format(new Date()).slice(0,7)||!Array.isArray(data.periods?.month?.videos))throw Error('Invalid partner video ranking');
+        if(data.basis!=='first-measurement'||data.platform!==platform||data.month!==dayKey.format(new Date()).slice(0,7)||!Array.isArray(data.periods?.month?.videos))throw Error('Invalid partner video ranking');
         partnerVideoRankings[platform]=data;
-        if(!data.incomplete)savePublicData('partner-video-'+platform,data);
+        if(!data.incomplete)savePublicData('partner-video-first-'+platform,data);
       }catch{partnerVideoFailed.add(platform);}
       finally{
         partnerVideoPromises.delete(platform);partnerRankingFailed=partnerVideoFailed.size>0;
@@ -1980,30 +1980,29 @@ function showPartnerRankings(all,monthNow) {
   byId('ranking-metrics').hidden=true;
   byId('rank-all').hidden=all;
   byId('rank-all').textContent='全コラボ投稿のランキングを見る';
-  byId('ranking-date').textContent=period?dayLabel.format(new Date(period.start))+' 〜 '+dayLabel.format(new Date())+'（日本時間）':'';
+  byId('ranking-date').textContent=period?'投稿日：'+dayLabel.format(new Date(period.start))+' 〜 '+dayLabel.format(new Date())+'（日本時間）':'';
   byId('ranking-status').textContent=sources.map(({platform,data})=>{
     const latest=rows.filter(r=>r.platform===platform).map(r=>r.capturedAt).filter(Number.isFinite);
     return rankingSocialNames[platform]+': '+(latest.length?'最終計測 '+capturedLabel.format(new Date(Math.max(...latest)))+(data?.incomplete?'（一部履歴未取得）':''):partnerVideoPromises.has(platform)?'読み込み中…':partnerVideoFailed.has(platform)?'計測データ未取得':'計測待ち');
   }).join(' · ');
-  const startLabel={day:'今日の開始時',week:'週初',month:'月初'}[rankingPeriod]||'期間開始時';
-  byId('ranking-footnote').textContent=startLabel+'の数値（開始前の直近記録）と最新の数値を比較。途中から計測した投稿は初回計測の数値を使用します。開始時が0回・比較記録不足は順位外です。'+(combined?' 総合にはThreadsの投稿閲覧数も含みます。':'');
+  byId('ranking-footnote').textContent='選んだ期間に投稿されたコラボ投稿を、取得済みの初回計測から最新の数値までの伸び率で比較します。初回が0回・比較記録不足は順位外です。'+(combined?' 総合にはThreadsの投稿閲覧数も含みます。':'');
   const item=(row,i,unranked=false)=>{
     const {person,partner,platform,username,rate,delta,base,baseAt,latest,publishedAt}=row;
-    const baseLabel=Number.isFinite(baseAt)&&Number.isFinite(period?.start)?(baseAt<=period.start?startLabel:'初回計測'):'比較開始時';
+    const baseLabel='初回計測';
     const handle='@'+username,name=partner.display_name||handle;
     const date=Number.isFinite(publishedAt)?postDateLabel.format(new Date(publishedAt)):'投稿日不明';
     const multiple=Number.isFinite(rate)?videoGrowthMultiple(base,latest):null;
     const unit=platform==='threads'?'閲覧数':'再生数';
     const change=Number.isFinite(delta)?metricChangeLabel(delta,'回'):'比較記録待ち';
     const metric=multiple??(Number.isFinite(delta)?'順位外':'計測待ち');
-    const rateText=multiple?growthRateLabel(rate):base===0&&Number.isFinite(delta)?'開始時が0回':'比較記録不足';
+    const rateText=multiple?growthRateLabel(rate):base===0&&Number.isFinite(delta)?'初回が0回':'比較記録不足';
     return '<button class="video-rank '+(unranked?'test-rank':'')+'" type="button" data-rank-id="'+escapeAttribute(person.id)+'" data-rank-partner="'+escapeAttribute(partner.id)+'" data-rank-video-platform="'+platform+'">'+(unranked?'':'<span class="rank-position">'+(i+1)+'<small>位</small></span>')+profileAvatar(name,partner,platform)+'<span class="rank-name"><strong>'+escapeName(person.name)+'</strong><small>担当：'+escapeName(name)+(name!==handle?' · '+escapeName(handle):'')+'</small><small>'+rankingSocialNames[platform]+' · '+date+'</small></span><span class="rank-value"><small class="video-growth-caption">'+(multiple?'伸び':'計測状況')+'</small><strong>'+metric+'</strong><small>'+rateText+'</small></span><span class="video-counts"><span><small>'+baseLabel+(Number.isFinite(baseAt)?'（'+dayLabel.format(new Date(baseAt))+'）':'')+'</small><b>'+(base===null?'—':number(base))+'<em>回</em></b></span><span class="video-count-arrow" aria-hidden="true">→</span><span><small>最新'+unit+'</small><b>'+number(latest)+'<em>回</em></b></span><span class="video-delta"><small>増減</small><b>'+change+'</b></span></span></button>';
   };
-  const empty=rosterRefreshing&&!roster.length?'登録情報を読み込み中…':!registered.length?'本登録のインフルエンサーはまだいません。':loading?'ランキングを取得しています…':failed&&!available.length?'計測データを取得できませんでした。':'比較できるコラボ投稿がまだありません。';
+  const empty=rosterRefreshing&&!roster.length?'登録情報を読み込み中…':!registered.length?'本登録のインフルエンサーはまだいません。':loading?'ランキングを取得しています…':failed&&!available.length?'計測データを取得できませんでした。':'選択期間内に比較できるコラボ投稿がまだありません。';
   const content=normal.length?'<div class="rank-list">'+(all?normal:normal.slice(0,3)).map((row,i)=>item(row,i)).join('')+'</div>':'<p class="empty">'+empty+'</p>';
-  const pendingContent=pending.length?'<section class="rank-panel partner-ranking-panel"><h3>順位外の投稿</h3><div class="rank-list">'+(all?pending:pending.slice(0,3)).map(row=>item(row,0,true)).join('')+'</div><div class="rank-panel-footer">開始時が0回、または比較記録不足</div></section>':'';
+  const pendingContent=pending.length?'<section class="rank-panel partner-ranking-panel"><h3>順位外の投稿</h3><div class="rank-list">'+(all?pending:pending.slice(0,3)).map(row=>item(row,0,true)).join('')+'</div><div class="rank-panel-footer">初回が0回、または比較記録不足</div></section>':'';
   const testContent=tests.length?'<section class="rank-panel partner-ranking-panel"><h3>テスト計測</h3><div class="rank-list">'+tests.map(row=>item(row,0,true)).join('')+'</div><div class="rank-panel-footer">通常ランキングには含みません</div></section>':testRegistered?'<section class="rank-panel partner-ranking-panel"><h3>テスト計測</h3><p class="empty">'+(loading?'読み込み中…':'比較記録待ち')+'</p></section>':'';
-  byId('rank-panels').innerHTML='<section class="rank-panel primary partner-ranking-panel"><h3>'+(isThreads?'閲覧数':combined?'再生・閲覧数':'再生数')+'の伸び率'+(all?'':'<small>TOP 3</small>')+'</h3><p class="video-rank-explainer">比較開始時から何倍になったかで順位が決まります。</p>'+content+'<div class="rank-panel-footer">比較可能 '+normal.length+'件</div></section>'+pendingContent+testContent;
+  byId('rank-panels').innerHTML='<section class="rank-panel primary partner-ranking-panel"><h3>'+(isThreads?'閲覧数':combined?'再生・閲覧数':'再生数')+'の伸び率'+(all?'':'<small>TOP 3</small>')+'</h3><p class="video-rank-explainer">初回計測から何倍になったかで順位が決まります。</p>'+content+'<div class="rank-panel-footer">比較可能 '+normal.length+'件</div></section>'+pendingContent+testContent;
 }
 
 function showRankings() {
