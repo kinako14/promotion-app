@@ -658,6 +658,12 @@ header{flex-wrap:wrap}
 .partner-ranking-panel .rank-list button.test-rank{border-color:#897da0;background:#8d78b01b}
 .partner-ranking-panel .rank-list .rank-name{overflow-wrap:anywhere}
 #person-content[data-role=partner] .post-group{margin-bottom:15px}
+.partner-ranking-panel .rank-list .video-rank .rank-name small{font-size:12px;line-height:1.45}
+.partner-ranking-panel .rank-list .video-rank .rank-value{font-size:clamp(16px,4.3vw,23px);font-weight:750;letter-spacing:-.025em;white-space:normal;text-align:right;overflow-wrap:anywhere}
+.partner-ranking-panel .rank-list .video-rank .rank-value small{display:block;color:#c2e6fa;font-size:12px;font-weight:600;letter-spacing:0;margin-top:3px}
+.partner-ranking-panel .rank-list .video-rank{grid-template-columns:25px 36px minmax(0,1fr) minmax(70px,auto);gap:8px}
+.partner-ranking-panel .rank-list .video-rank.test-rank{grid-template-columns:36px minmax(0,1fr) minmax(70px,auto)}
+@media(max-width:370px){.partner-ranking-panel .rank-list .video-rank{grid-template-columns:21px 29px minmax(0,1fr) minmax(64px,auto);gap:5px}.partner-ranking-panel .rank-list .video-rank.test-rank{grid-template-columns:29px minmax(0,1fr) minmax(64px,auto)}}
 @media(max-width:370px){#ranking-role button{font-size:13px}.partner-ranking-panel .rank-list .test-rank{grid-template-columns:31px minmax(0,1fr) auto;gap:6px}}
 .rank-panel{--edge-a:#8e94cd;--edge-b:#6eaccb;--haze:#696dc31c;position:relative;isolation:isolate;overflow:hidden;min-width:0;padding:18px clamp(14px,4vw,24px) 13px;border:1px solid transparent;border-radius:19px;color:var(--rank-ink);background:radial-gradient(ellipse 84% 70% at 0% 0%,var(--haze),transparent 80%),radial-gradient(ellipse 75% 55% at 100% 100%,#4b8cb62b,transparent 76%),linear-gradient(144deg,#202c46 0%,#1c2841 48%,#273250 100%) padding-box,linear-gradient(136deg,#d4c6f3 0%,var(--edge-a) 17%,#4f6489 41%,#506680 63%,var(--edge-b) 86%,#b8deec 100%) border-box;box-shadow:inset 0 0 0 3px #71809d14,inset 0 1px 0 #b2c5e151,0 9px 21px #2b3c5631,0 2px 4px #29374c35}
 .rank-panel.primary{--edge-a:#a58edb;--edge-b:#78c9e0;--haze:#9464d151;background:radial-gradient(ellipse 82% 65% at 0% 0%,#8e57c63b,transparent 77%),radial-gradient(ellipse 80% 70% at right bottom,#268bc93c,transparent 75%),linear-gradient(142deg,#252847 0%,#162940 62%,#273551 100%) padding-box,linear-gradient(135deg,#e0ccfb 0%,#9084cf 20%,#526584 45%,#5b7391 62%,#79bfdb 87%,#c1e5f2 100%) border-box;box-shadow:inset 0 0 0 3px #8e9ec91b,inset 0 1px 0 #c1ace260,0 9px 24px #33435f45}
@@ -811,7 +817,7 @@ window.fetch = async (input, options={}) => {
   if (typeof input !== 'string' || !/^\/(api\/|admin-)/.test(input)) return nativePromotionFetch(input,options);
   const headers = new Headers(options.headers || {});
   const publicRead = (!options.method || options.method==='GET') &&
-    (/^\/api\/(?:stylists|social\/avatars|social\/follower-history|instagram\/snapshots\?source=sheet|social\/rankings\?platform=(?:instagram|tiktok|threads)|social\/partner-rankings)$/.test(input));
+    (/^\/api\/(?:stylists|social\/avatars|social\/follower-history|instagram\/snapshots\?source=sheet|social\/rankings\?platform=(?:instagram|tiktok|threads)|social\/partner-rankings|social\/partner-video-rankings\?platform=(?:instagram|tiktok|threads))$/.test(input));
   if (promotionSession && !publicRead) headers.set('X-Promotion-Session',promotionSession);
   const response=await nativePromotionFetch(PROMOTION_API+input,{...options,headers,credentials:'omit'});
   if ((input==='/admin-login'||input==='/admin-session') && response.ok) {
@@ -1292,8 +1298,8 @@ let rankingPeriod = "month";
 let rankingMetric = "views";
 let rankingPlatform = "instagram";
 let rankingRole="stylist";
-let partnerRanking=cachedPublicData("partner-ranking")?.data??null;
-let partnerRankingPromise=null,partnerRankingTime=0,partnerRankingFailed=false;
+const partnerVideoRankings=Object.fromEntries(['instagram','tiktok','threads'].map(platform=>[platform,cachedPublicData('partner-video-'+platform)?.data??null]));
+const partnerVideoPromises=new Map(),partnerVideoTimes=new Map(),partnerVideoFailed=new Set();let partnerRankingFailed=false;
 let measurements=initialMeasurements.length ? initialMeasurements : (cachedMetrics?.data?.rows??[]);
 let savedAvatars = new Map();
 const failedAvatarUrls=new Map();
@@ -1885,72 +1891,83 @@ function refreshSocialRankings(force=false) {
 }
 
 
+
+function partnerPlatforms(){return rankingPlatform==='total'?['instagram','tiktok','threads']:[rankingPlatform];}
 function refreshPartnerRanking(force=false) {
-  if(partnerRankingPromise)return partnerRankingPromise;
-  if(!force&&Date.now()-partnerRankingTime<5*60000)return Promise.resolve();
-  partnerRankingTime=Date.now();partnerRankingFailed=false;
-  partnerRankingPromise=(async()=>{
-    try{
-      const response=await readFetch('/api/social/partner-rankings',{cache:'no-store'},25000);
-      if(!response.ok)throw Error('Partner rankings');
-      const data=await response.json();
-      if(data.month!==dayKey.format(new Date()).slice(0,7)||!data.periods||!Array.isArray(data.periods.month?.accounts))throw Error('Invalid partner ranking');
-      partnerRanking=data;
-      if(!data.incomplete)savePublicData('partner-ranking',data);
-    }catch{
-      partnerRankingFailed=true;
-    }finally{
-      partnerRankingPromise=null;
-      if(pageMode()!=='people'&&rankingRole==='partner')showRankings();
-    }
-  })();
-  return partnerRankingPromise;
-}
-function qualifiedPartnerRows(accounts,registered,platform) {
-  const map=new Map();
-  for(const account of accounts??[]){
-    if(platform!=='total'&&account.platform!==platform)continue;
-    const person=registered.find(p=>p.id===account.stylistId);
-    const partner=person?.influencers?.find(p=>p.id===account.partnerId&&!p.ended_at);
-    if(!partner||String(person.revision)!==String(account.revision)||Boolean(partner.is_test)!==Boolean(account.test)||String(partner[account.platform+'_username']??'').toLowerCase()!==account.username)continue;
-    const key=JSON.stringify([person.id,partner.id]);
-    if(!map.has(key))map.set(key,{person,partner,parts:[],seen:new Set()});
-    const row=map.get(key);
-    if(row.seen.has(account.platform))continue;
-    row.seen.add(account.platform);
-    row.parts.push(account);
+  const tasks=[];
+  for(const platform of partnerPlatforms()){
+    if(partnerVideoPromises.has(platform)){tasks.push(partnerVideoPromises.get(platform));continue;}
+    if(!force&&Date.now()-(partnerVideoTimes.get(platform)??0)<5*60000)continue;
+    partnerVideoTimes.set(platform,Date.now());partnerVideoFailed.delete(platform);
+    const task=(async()=>{
+      try{
+        const response=await readFetch('/api/social/partner-video-rankings?platform='+platform,{cache:'no-store'},29000);
+        if(!response.ok)throw Error('Partner video rankings');
+        const data=await response.json();
+        if(data.platform!==platform||data.month!==dayKey.format(new Date()).slice(0,7)||!Array.isArray(data.periods?.month?.videos))throw Error('Invalid partner video ranking');
+        partnerVideoRankings[platform]=data;
+        if(!data.incomplete)savePublicData('partner-video-'+platform,data);
+      }catch{partnerVideoFailed.add(platform);}
+      finally{
+        partnerVideoPromises.delete(platform);partnerRankingFailed=partnerVideoFailed.size>0;
+        if(pageMode()!=='people'&&rankingRole==='partner')showRankings();
+      }
+    })();
+    partnerVideoPromises.set(platform,task);tasks.push(task);
   }
-  return [...map.values()].map(row=>{
-    const measured=row.parts.filter(a=>Number.isFinite(a.delta));
-    return {...row,delta:measured.length?measured.reduce((n,a)=>n+a.delta,0):null,measured};
-  });
+  return Promise.allSettled(tasks);
+}
+function qualifiedVideoRows(videos,roster){
+  const map=new Map();
+  for(const video of videos){
+    const person=roster.find(p=>p.id===video.stylistId),partner=person?.influencers?.find(p=>p.id===video.partnerId&&!p.ended_at);
+    if(!partner||String(person.revision)!==String(video.revision)||Boolean(partner.is_test)!==Boolean(video.test)||String(partner[video.platform+'_username']??'').toLowerCase()!==video.username)continue;
+    const key=JSON.stringify([person.id,partner.id,video.platform,video.code]);
+    const previous=map.get(key);
+    if(!previous||video.capturedAt>=previous.capturedAt)map.set(key,{...video,person,partner});
+  }
+  return [...map.values()];
+}
+function growthRateLabel(rate){
+  return Number.isFinite(rate)?(rate>0?'+':'')+rate.toLocaleString('ja-JP',{maximumFractionDigits:1})+'%':'—';
 }
 function showPartnerRankings(all,monthNow) {
-  const data=partnerRanking?.month===monthNow?partnerRanking:null;
-  const period=data?.periods?.[rankingPeriod];
-  const rows=qualifiedPartnerRows(period?.accounts,roster,rankingPlatform);
-  const normal=rows.filter(row=>!row.partner.is_test&&Number.isFinite(row.delta)).sort((a,b)=>b.delta-a.delta||a.person.name.localeCompare(b.person.name,'ja'));
-  const tests=rows.filter(row=>row.partner.is_test);
-  const registered=roster.flatMap(p=>(p.influencers??[]).filter(i=>!i.ended_at&&(!i.is_test)&&(rankingPlatform==='total'?['instagram','tiktok','threads'].some(k=>i[k+'_username']):i[rankingPlatform+'_username'])));
-  const current=rows.flatMap(row=>row.parts).map(a=>a.capturedAt).filter(Number.isFinite);
-  byId('ranking-title').textContent=rankingSocialNames[rankingPlatform]+' インフルエンサーランキング';
+  const platforms=partnerPlatforms(),sources=platforms.map(platform=>({platform,data:partnerVideoRankings[platform]?.month===monthNow?partnerVideoRankings[platform]:null}));
+  const available=sources.filter(s=>s.data?.periods?.[rankingPeriod]),period=available[0]?.data?.periods?.[rankingPeriod];
+  const rows=qualifiedVideoRows(available.flatMap(s=>s.data.periods[rankingPeriod].videos??[]),roster);
+  const order=(a,b)=>(b.rate??-Infinity)-(a.rate??-Infinity)||(b.delta??-Infinity)-(a.delta??-Infinity)||b.capturedAt-a.capturedAt;
+  const normal=rows.filter(row=>!row.test&&Number.isFinite(row.rate)).sort(order);
+  const pending=rows.filter(row=>!row.test&&!Number.isFinite(row.rate)).sort((a,b)=>(b.delta??-Infinity)-(a.delta??-Infinity));
+  const tests=rows.filter(row=>row.test).sort(order);
+  const registered=roster.flatMap(p=>(p.influencers??[]).filter(i=>!i.ended_at&&!i.is_test&&platforms.some(k=>i[k+'_username'])));
+  const testRegistered=roster.some(p=>(p.influencers??[]).some(i=>!i.ended_at&&i.is_test&&platforms.some(k=>i[k+'_username'])));
+  const current=rows.map(a=>a.capturedAt).filter(Number.isFinite);
+  const loading=platforms.some(p=>partnerVideoPromises.has(p));
+  const failed=platforms.some(p=>partnerVideoFailed.has(p));
+  const isThreads=rankingPlatform==='threads';
+  byId('ranking-title').textContent=rankingSocialNames[rankingPlatform]+' コラボ'+(isThreads?'投稿':'動画')+'ランキング';
   byId('ranking-metrics').hidden=true;
   byId('rank-all').hidden=all;
-  byId('rank-all').textContent='全インフルエンサーのランキングを見る';
+  byId('rank-all').textContent='全コラボ投稿のランキングを見る';
   byId('ranking-date').textContent=period?dayLabel.format(new Date(period.start))+' 〜 '+dayLabel.format(new Date())+'（日本時間）':'';
-  byId('ranking-status').textContent=current.length?'最終計測 '+capturedLabel.format(new Date(Math.max(...current)))+(data?.incomplete?'（一部の履歴未取得）':''):partnerRankingPromise?'読み込み中…':partnerRankingFailed?'計測データ未取得':'計測待ち';
-  byId('ranking-footnote').textContent='担当期間内のフォロワー増加数で比較。比較できる実測記録が2件以上あるアカウントだけを順位に含めます。テスト登録・過去の担当は通常順位の対象外です。'+(rankingPlatform==='total'?' 総合はSNS別の取得済み増減を合算（同一人物の重複は除外しません）。':'');
-  const item=(row,i,test=false)=>{
-    const {person,partner,delta,parts,measured}=row;
-    const handle=rankingPlatform==='total'?influencerName(partner):('@'+(partner[rankingPlatform+'_username']||''));
-    const name=partner.display_name||handle;
-    const sub=rankingPlatform==='total'?(measured.length?measured.map(a=>rankingSocialNames[a.platform]).join('・'):parts.map(a=>rankingSocialNames[a.platform]).join('・')):name!==handle?handle:'';
-    return '<button class="'+(test?'test-rank':'')+'" type="button" data-rank-id="'+escapeAttribute(person.id)+'" data-rank-partner="'+escapeAttribute(partner.id)+'">'+(test?'':'<span class="rank-position">'+(i+1)+'</span>')+profileAvatar(name,partner,rankingPlatform)+'<span class="rank-name">'+escapeName(person.name)+' 担当<small>'+escapeName(name)+(sub?' · '+escapeName(sub):'')+'</small></span><span class="rank-value">'+(Number.isFinite(delta)?metricChangeLabel(delta,'人'):'記録待ち')+'</span></button>';
+  byId('ranking-status').textContent=sources.map(({platform,data})=>{
+    const latest=rows.filter(r=>r.platform===platform).map(r=>r.capturedAt).filter(Number.isFinite);
+    return rankingSocialNames[platform]+': '+(latest.length?'最終計測 '+capturedLabel.format(new Date(Math.max(...latest)))+(data?.incomplete?'（一部履歴未取得）':''):partnerVideoPromises.has(platform)?'読み込み中…':partnerVideoFailed.has(platform)?'計測データ未取得':'計測待ち');
+  }).join(' · ');
+  byId('ranking-footnote').textContent='担当期間内のコラボ'+(isThreads?'投稿の閲覧数':'動画の再生数')+'の伸び率＝（最新値－基準値）÷ 基準値 × 100。基準値は期間開始前の直近記録、なければ期間内の最初の記録。基準が0回・比較記録不足は順位外。テスト投稿・過去の担当は通常順位に含めません。'+(rankingPlatform==='total'?' 総合にはThreadsの投稿閲覧数も含めます。':'');
+  const item=(row,i,unranked=false)=>{
+    const {person,partner,platform,username,rate,delta,base,latest,publishedAt}=row;
+    const handle='@'+username,name=partner.display_name||handle;
+    const date=Number.isFinite(publishedAt)?postDateLabel.format(new Date(publishedAt)):'投稿日不明';
+    const counts=(base===null?'—':number(base))+' → '+number(latest)+'回';
+    const change=Number.isFinite(delta)?metricChangeLabel(delta,'回'):'比較記録待ち';
+    return '<button class="video-rank '+(unranked?'test-rank':'')+'" type="button" data-rank-id="'+escapeAttribute(person.id)+'" data-rank-partner="'+escapeAttribute(partner.id)+'" data-rank-video-platform="'+platform+'">'+(unranked?'':'<span class="rank-position">'+(i+1)+'</span>')+profileAvatar(name,partner,platform)+'<span class="rank-name">'+escapeName(person.name)+' 担当<small>'+escapeName(name)+(name!==handle?' · '+escapeName(handle):'')+'</small><small>'+rankingSocialNames[platform]+' · '+date+'</small><small>'+counts+'</small></span><span class="rank-value">'+growthRateLabel(rate)+'<small>'+change+'</small></span></button>';
   };
-  const empty=rosterRefreshing&&!roster.length?'登録情報を読み込み中…':!registered.length?'本登録のインフルエンサーはまだいません。':!period&&partnerRankingPromise?'ランキングを取得しています…':!period&&partnerRankingFailed?'計測データを取得できませんでした。':'比較できるフォロワー記録がまだありません。';
+  const empty=rosterRefreshing&&!roster.length?'登録情報を読み込み中…':!registered.length?'本登録のインフルエンサーはまだいません。':loading?'ランキングを取得しています…':failed&&!available.length?'計測データを取得できませんでした。':'比較できるコラボ投稿がまだありません。';
   const content=normal.length?'<div class="rank-list">'+(all?normal:normal.slice(0,3)).map((row,i)=>item(row,i)).join('')+'</div>':'<p class="empty">'+empty+'</p>';
-  const testContent=tests.length?'<section class="rank-panel partner-ranking-panel"><h3>テスト計測</h3><div class="rank-list">'+tests.map(row=>item(row,0,true)).join('')+'</div><div class="rank-panel-footer">通常ランキングには含みません</div></section>':'';
-  byId('rank-panels').innerHTML='<section class="rank-panel primary partner-ranking-panel"><h3>フォロワー増加'+(all?'':'<small>TOP 3</small>')+'</h3>'+content+'<div class="rank-panel-footer">集計対象 '+normal.length+'組 / '+registered.length+'組</div></section>'+testContent;
+  const pendingContent=pending.length?'<section class="rank-panel partner-ranking-panel"><h3>順位外の投稿</h3><div class="rank-list">'+(all?pending:pending.slice(0,3)).map(row=>item(row,0,true)).join('')+'</div><div class="rank-panel-footer">基準値0回または比較記録不足</div></section>':'';
+  const testContent=tests.length?'<section class="rank-panel partner-ranking-panel"><h3>テスト計測</h3><div class="rank-list">'+tests.map(row=>item(row,0,true)).join('')+'</div><div class="rank-panel-footer">通常ランキングには含みません</div></section>':testRegistered?'<section class="rank-panel partner-ranking-panel"><h3>テスト計測</h3><p class="empty">'+(loading?'読み込み中…':'比較記録待ち')+'</p></section>':'';
+  byId('rank-panels').innerHTML='<section class="rank-panel primary partner-ranking-panel"><h3>'+(isThreads?'閲覧数':'再生数')+'の伸び率'+(all?'':'<small>TOP 3</small>')+'</h3>'+content+'<div class="rank-panel-footer">比較可能 '+normal.length+'件</div></section>'+pendingContent+testContent;
 }
 
 function showRankings() {
@@ -2019,7 +2036,7 @@ byId('rank-panels').onclick = event => {
   const person=roster.find(p=>p.id===id);
   const partner=person?.influencers?.find(p=>p.id===partnerId);
   if(partnerId&&!partner)return;
-  if(partner&&rankingPlatform!=='total')detailPlatforms.set(person.id+'/'+partner.id,rankingSocialNames[rankingPlatform]);
+  if(partner){const platform=button.dataset.rankVideoPlatform||(rankingPlatform!=='total'?rankingPlatform:null);if(platform)detailPlatforms.set(person.id+'/'+partner.id,rankingSocialNames[platform]);}
   window.history.replaceState({listY:scrollY},'');
   window.history.pushState({fromList:true,fromRanking:Boolean(partner)},'',partner?partnerHref(person,partner):'#stylist/'+id);
   showDetail();window.scrollTo(0,0);
