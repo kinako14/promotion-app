@@ -1616,7 +1616,7 @@ function showRoster() {
     const metricHandle = post?.stylist_username ?? history[0]?.stylist_username;
     const mainAccount = socialPlatforms.map(({key}) => p[key]).find(Boolean);
     const partnerLabel = p.influencers.length ? '<small>担当　'+p.influencers.map(person => escapeName(influencerName(person))+(person.is_test?'（テスト）':'')).join('、')+'</small>':'';
-    const followerValue = (platform,username) => {const row=followerSummary.get(platform+'/'+username);return row?.latest ? followerLabel(row.latest.count)+(row.delta==null?'':'<small>増減 '+deltaLabel(row.delta)+'</small>') : '<small>'+(followerSummaryReady?'計測待ち':followerSummaryFailed?'未取得':'確認中')+'</small>';};
+    const followerValue = (platform,username) => {const row=followerSummary.get(platform+'/'+username);const latest=latestFollowerPoint(p,platform,username);return latest ? followerLabel(latest.count)+(row?.delta==null||row.latest?.count!==latest.count?'':'<small>増減 '+deltaLabel(row.delta)+'</small>') : '<small>'+(followerSummaryReady?'計測待ち':followerSummaryFailed?'未取得':'確認中')+'</small>';};
     const postMetricsMarkup = item => '<span class="member-metrics">' +
       [['いいね',item.likes],['コメント',item.comments],['再生',item.views]]
         .map(([label,value]) => '<span><small>' + label + '</small><b>' + displayCount(value) + '</b></span>').join('') + '</span>';
@@ -1706,12 +1706,49 @@ function followerPeriod(points, month, now = Date.now()) {
 
 const followerDetails = new Map();
 const followerDetailLoading = new Set();
+const followerDetailLoaded = new Set();
 const followerSelectedMonths = new Map();
 const cachedFollowers=cachedPublicData('followers')?.data;
 let followerSummary = new Map((Array.isArray(cachedFollowers)?cachedFollowers:[]).map(account=>[account.platform+'/'+account.username,account]));
 let followerSummaryLoading = false;
 let followerSummaryReady = Array.isArray(cachedFollowers);
 let followerSummaryFailed = false;
+
+// Current counts do not depend on the much slower historical sheet scan.
+function latestFollowerPoint(person,platform,username,linkType='own',partner=null,points=[]) {
+  let latest=null;
+  const add=(time,count)=>{
+    const t=typeof time==='number'?time:Date.parse(time);
+    if(!Number.isFinite(t)||!Number.isSafeInteger(count)||count<0||!inAssignment(partner,t))return;
+    if(!latest||t>latest.time)latest={time:t,count};
+  };
+  for(const point of points)add(point.time,point.count);
+  if(linkType==='own'){
+    const summary=followerSummary.get(platform+'/'+username)?.latest;
+    if(summary)add(summary.time,summary.count);
+  }
+  if(platform==='instagram'){
+    for(const row of measurements){
+      if(linkType==='own'&&row.stylist_username===username&&isOwn(row)&&!row.is_test){
+        add(row.captured_at,row.stylist_followers);
+      }else if(partner&&linkType==='mention'&&instagramHandles(person).includes(row.stylist_username)&&row.influencer_username===username&&row.link_type==='mention'&&Boolean(row.is_test)===Boolean(partner.is_test)){
+        add(row.captured_at,row.influencer_followers);
+      }
+    }
+  }else {
+    const entries=socialSnapshots.get(person.id+'/'+person.revision)?.[platform]?.accounts??[];
+    for(const entry of entries)if(entry.username===username&&entry.linkType===(linkType==='own'?'own':'collab')&&entry.latest&&!partner?.is_test)add(entry.latest.capturedAt,entry.latest.followers);
+  }
+  return latest;
+}
+function cachedFollowerDetail(person) {
+  const key=person.id+'/'+person.revision;
+  if(!followerDetails.has(key)){
+    const cached=cachedPublicData('follower-detail-last')?.data;
+    if(cached?.key===key&&Array.isArray(cached.value?.accounts))followerDetails.set(key,cached.value);
+  }
+  return followerDetails.get(key);
+}
 
 async function loadFollowerSummary() {
   if (followerSummaryLoading) return;
@@ -1731,7 +1768,8 @@ async function loadFollowerSummary() {
 
 async function loadFollowerDetails(person, refresh = false) {
   const key = person.id+'/'+person.revision;
-  if (followerDetailLoading.has(key) || (!refresh && followerDetails.has(key))) return;
+  cachedFollowerDetail(person);
+  if (followerDetailLoading.has(key) || (!refresh && followerDetailLoaded.has(key))) return;
   followerDetailLoading.add(key);
   try {
     const response = await readFetch('/api/social/follower-history?stylist='+encodeURIComponent(person.id),{cache:'no-store'},18000);
@@ -1739,10 +1777,12 @@ async function loadFollowerDetails(person, refresh = false) {
     const data = await response.json();
     if (!Array.isArray(data.accounts)) throw Error();
     followerDetails.set(key,data);
+    savePublicData('follower-detail-last',{key,value:data});
   } catch {
     const previous = followerDetails.get(key);
     followerDetails.set(key,{...previous,failed:true});
   } finally {
+    followerDetailLoaded.add(key);
     followerDetailLoading.delete(key);
     if (activeStylist()?.id === person.id) showDetail();
   }
@@ -1762,17 +1802,17 @@ function followerBars(months) {
         (partial?'<small>記録開始月</small>':'')+'</div>';
     }).join('')+'</div></div><small>前月末比。記録開始月は最初の記録からの増減、変動がない月は0人。</small></section>';
 }
-function followerCard(person,account,profileKey) {
+function followerCard(person,account,profileKey,partner=null) {
   const {platform,username,linkType,points=[]} = account;
   const key = [profileKey,platform,username,linkType].join('/');
   const data = followerDetails.get(person.id+'/'+person.revision);
   const label = socialPlatforms.find(item=>item.label.toLowerCase()===platform)?.label ?? platform;
-  const latest = points.at(-1);
+  const latest = latestFollowerPoint(person,platform,username,linkType,partner,points);
   const heading = '<div class="row"><strong>'+escapeName(label)+' · @'+escapeName(username)+'</strong>'+
     (latest?'<span class="badge">最終記録 '+capturedLabel.format(new Date(latest.time))+'</span>':'')+'</div>';
   const role = linkType==='mention'?'担当インフルエンサー':'スタイリスト本人';
-  if (!latest) return '<section class="panel hero follower-panel">'+heading+'<small>'+role+' · フォロワー</small><p class="big-count">—</p><p>'+
-    (data?.failed?'履歴を取得できませんでした。<button type="button" data-follower-retry>再読み込み</button>':!data?'フォロワー履歴を確認中…':'フォロワーの記録がまだありません。')+'</p></section>';
+  if (!points.length) return '<section class="panel hero follower-panel">'+heading+'<small>'+role+' · '+(account.ended_at?'担当終了時のフォロワー数':'現在のフォロワー数')+'</small><p class="big-count">'+(latest?followerLabel(latest.count):'—')+'</p><p>'+
+    (data?.failed?'履歴を取得できませんでした。<button type="button" data-follower-retry>再読み込み</button>':!data||followerDetailLoading.has(person.id+'/'+person.revision)||!followerDetailLoaded.has(person.id+'/'+person.revision)?'フォロワー履歴を確認中…':'フォロワーの履歴記録がまだありません。')+'</p></section>';
   const endTime=account.ended_at?Date.parse(account.ended_at):Date.now();
   const months = followerMonthly(points,endTime);
   const selected = followerSelectedMonths.get(key);
@@ -1785,7 +1825,7 @@ function followerCard(person,account,profileKey) {
     capturedLabel.format(new Date(period.points.at(-1).time))+'</small></div>':'';
   return '<section class="panel hero follower-panel">'+heading+
     '<small>'+role+' · '+(account.ended_at?'担当終了時のフォロワー数':'現在のフォロワー数')+'</small><p class="big-count">'+followerLabel(latest.count)+'</p>'+
-    (points.length>1?'<small>直近の増減 '+metricChangeLabel(latest.count-points.at(-2).count,'人')+'</small>':'')+
+    (points.length>1&&latest.time===points.at(-1).time?'<small>直近の増減 '+metricChangeLabel(points.at(-1).count-points.at(-2).count,'人')+'</small>':'')+
     (data?.failed?'<p role="status">取得済みの履歴を表示しています。<button type="button" data-follower-retry>再読み込み</button></p>':'')+
     '<div class="growth"><div class="growth-heading"><h3>フォロワー推移</h3></div>'+
     '<label>表示月<select data-follower-month="'+escapeAttribute(key)+'">'+options+'</select></label>'+
@@ -1797,7 +1837,7 @@ function followerCard(person,account,profileKey) {
 
 function followerSections(person,partner,selectedPlatform,handle,profileKey) {
   const platform = selectedPlatform.toLowerCase();
-  const data = followerDetails.get(person.id+'/'+person.revision);
+  const data = cachedFollowerDetail(person);
   const registered = followerRegisteredNames(partner??person,platform);
   const existing = data?.accounts ?? [];
   const wanted = partner?registered:(platform==='instagram'?[handle].filter(Boolean):registered);
@@ -1810,7 +1850,7 @@ function followerSections(person,partner,selectedPlatform,handle,profileKey) {
     const assigned = new Set(allInfluencers(person).flatMap(p=>followerRegisteredNames(p,platform)));
     base.push(...existing.filter(item=>item.platform===platform && item.linkType==='mention' && !assigned.has(item.username)));
   }
-  return base.map(account=>followerCard(person,partner?{...account,points:account.points.filter(p=>inAssignment(partner,p.time)),ended_at:partner.ended_at}:account,profileKey)).join('');
+  return base.map(account=>followerCard(person,partner?{...account,points:account.points.filter(p=>inAssignment(partner,p.time)),ended_at:partner.ended_at}:account,profileKey,partner)).join('');
 }
 
 const detailPlatforms = new Map();
@@ -2630,7 +2670,8 @@ const initialLoad=()=>{
   // Paint cached roster, ranking and counts first. Independent reads start without
   // waiting on slow history/ranking requests; the visible screen updates as each arrives.
   void loadInstagram();
-  setTimeout(()=>{if(!document.hidden){void loadFollowerSummary();void loadProfileAvatars();}},2200);
+  void loadFollowerSummary();
+  setTimeout(()=>{if(!document.hidden)void loadProfileAvatars();},2200);
 };
 setTimeout(initialLoad,250);
 setTimeout(()=>{if(!document.hidden){if(rosterFailed)getRoster();if(pageMode()!=='people'&&(rankingFailed||Object.values(socialRankings).some(data=>data?.error)))refreshSocialRankings(true);}},25000);
