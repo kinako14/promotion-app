@@ -1803,11 +1803,14 @@ function followerBars(months) {
     }).join('')+'</div></div><small>前月末比。記録開始月は最初の記録からの増減、変動がない月は0人。</small></section>';
 }
 function followerCard(person,account,profileKey,partner=null) {
-  const {platform,username,linkType,points=[]} = account;
+  const {platform,username,linkType} = account;
+  let points=account.points??[];
   const key = [profileKey,platform,username,linkType].join('/');
   const data = followerDetails.get(person.id+'/'+person.revision);
   const label = socialPlatforms.find(item=>item.label.toLowerCase()===platform)?.label ?? platform;
   const latest = latestFollowerPoint(person,platform,username,linkType,partner,points);
+  // Keep history and month-end totals consistent with a newer measured count.
+  if(points.length&&latest&&latest.time>points.at(-1).time&&latest.count!==points.at(-1).count)points=[...points,latest];
   const heading = '<div class="row"><strong>'+escapeName(label)+' · @'+escapeName(username)+'</strong>'+
     (latest?'<span class="badge">最終記録 '+capturedLabel.format(new Date(latest.time))+'</span>':'')+'</div>';
   const role = linkType==='mention'?'担当インフルエンサー':'スタイリスト本人';
