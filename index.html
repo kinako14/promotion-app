@@ -641,6 +641,8 @@ header{flex-wrap:wrap}
 #ranking-heading{display:flex;align-items:center;justify-content:space-between;gap:11px;flex-wrap:wrap}
 #ranking-heading h2{margin:0;font-size:24px;letter-spacing:.035em;color:#28364c;font-weight:750}
 #ranking-period,#ranking-metrics,#ranking-platforms{display:flex;gap:4px;flex-wrap:wrap;padding:4px;background:linear-gradient(150deg,#a5b2ca8a,#b4bbd58a);border:1px solid #899bb6;border-radius:12px;box-shadow:inset 0 1px 3px #4d64913d,inset 0 -1px 0 #eaf1fa80}
+#ranking-period{flex-wrap:nowrap}
+#ranking-period button{padding-inline:10px;white-space:nowrap}
 #ranking-period button,#ranking-metrics button,#ranking-platforms button{position:relative;font-size:14px;padding:8px 13px;border:1px solid transparent;border-radius:8px;background:transparent;color:#30445f;box-shadow:none;font-weight:600}
 #ranking-period button[aria-pressed=true],#ranking-metrics button[aria-pressed=true],#ranking-platforms button[aria-pressed=true]{color:#f5f6ff;background:radial-gradient(ellipse at top left,#67498691,transparent 90%),linear-gradient(135deg,#334766,#39476f);border-color:#8a98c4;box-shadow:inset 0 1px 0 #c8b8f48a, inset 0 -1px 0 #8dd4f57d,0 2px 5px #263b6330}
 #ranking-date,#ranking-status{display:block;margin:7px 0;color:#3b4c65;line-height:1.55;font-size:13px}
@@ -759,6 +761,7 @@ header{flex-wrap:wrap}
     <button type="button" data-period="day" aria-pressed="false">今日</button>
     <button type="button" data-period="week" aria-pressed="false">今週</button>
     <button type="button" data-period="month" aria-pressed="true">今月</button>
+    <button type="button" data-period="previous" aria-pressed="false">先月</button>
   </div></div>
   <small id="ranking-date"></small><small id="ranking-status" role="status">計測データを読み込み中…</small>
   <div id="ranking-metrics" hidden aria-label="ランキング項目">
@@ -839,7 +842,7 @@ window.addEventListener('storage',event=>{if(event.key===promotionSessionKey){pr
 window.fetch = async (input, options={}) => {
   if (typeof input !== 'string' || !/^\/(api\/|admin-)/.test(input)) return nativePromotionFetch(input,options);
   const headers = new Headers(options.headers || {});
-  const cleanInput=input.replace(/([?&])refresh=1(&|$)/,(_,lead,tail)=>tail?lead:'');
+  const cleanInput=input.replace(/([?&])refresh=1(&|$)/,(_,lead,tail)=>tail?lead:'').replace(/&month=\d{4}-\d{2}$/,'').replace(/\?cached=1$/,'');
   const publicRead = (!options.method || options.method==='GET') &&
     (/^\/api\/(?:stylists|social\/avatars|social\/follower-history|instagram\/snapshots\?source=sheet|social\/rankings\?platform=(?:instagram|tiktok|threads)|social\/partner-rankings|social\/partner-video-rankings\?platform=(?:instagram|tiktok|threads))$/.test(cleanInput));
   if (promotionSession && !publicRead) headers.set('X-Promotion-Session',promotionSession);
@@ -852,11 +855,13 @@ window.fetch = async (input, options={}) => {
   return response;
 };
 
-let administrator = false;
-let adminUiRevision = 0;
+let administrator=false;
+let adminUiRevision=0,adminChecking=Boolean(promotionSession),adminCheckTask=null;
 function updateAdminHeader() {
   for (const id of ['register','admin-logout']) document.getElementById(id).hidden = !administrator;
-  document.getElementById('admin-login').hidden = administrator;
+  const login=document.getElementById('admin-login');
+  login.hidden=administrator;
+  login.textContent=adminChecking&&!administrator?'管理者ログイン確認中…':'管理者ログイン';
   document.getElementById('admin-signed-in').hidden = !administrator;
 }
 updateAdminHeader();
@@ -881,10 +886,13 @@ function setAdminMode(enabled) {
   if(activeStylist()) showDetail();
   else if(!roster.length) showRoster();
 }
-async function syncAdminSession() {
+function syncAdminSession() {
+  if(adminCheckTask)return adminCheckTask;
   const revision=adminUiRevision;
+  adminChecking=Boolean(promotionSession)&&!administrator;updateAdminHeader();
+  const task=(async()=>{
   try {
-    const response=await fetch('/admin-session',{cache:'no-store',credentials:'same-origin',headers:{Accept:'application/json'}});
+    const response=await fetch('/admin-session',{cache:'no-store',credentials:'same-origin',headers:{Accept:'application/json'},priority:'high',signal:AbortSignal.timeout(12000)});
     if(!response.ok)return;
     const data=await response.json();
     if(revision!==adminUiRevision||typeof data.administrator!=='boolean')return;
@@ -896,7 +904,13 @@ async function syncAdminSession() {
       message.hidden=false;
     } else if(data.administrator&&!administrator)setAdminMode(true);
   } catch { /* A transient connection problem must not interrupt the current screen. */ }
+  finally {adminChecking=false;updateAdminHeader();}
+  })();
+  adminCheckTask=task.finally(()=>{adminCheckTask=null;});
+  return adminCheckTask;
 }
+// Validation starts before roster, ranking and sheet requests compete for connections.
+if(promotionSession)void syncAdminSession();
 const adminDialog = document.getElementById('admin-login-dialog');
 const adminPinForm = document.getElementById('admin-pin-form');
 const adminLoginError = document.getElementById('admin-login-error');
@@ -970,7 +984,7 @@ window.addEventListener('pageshow', event => {
   if (event.persisted) void syncAdminSession();
 });
 document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden && administrator)void syncAdminSession();
+  if(!document.hidden && (administrator||promotionSession))void syncAdminSession();
 });
 const number = value => value.toLocaleString('ja-JP');
 // Monotone cubic interpolation keeps each segment within its recorded range.
@@ -1323,16 +1337,37 @@ const socialRankingPending=new Set();
 const socialRankingPromises=new Map();
 const socialRankingTimes={};
 let rankingFailed=false;
-let rankingPeriod = "month";
+let rankingPeriod = "month",rankLastMonth=false;
+const currentRankingMonth=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,7);
+function previousRankingMonth(){const now=new Date(Date.now()+9*3600000);return new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-1,1)).toISOString().slice(0,7);}
+const selectedRankingMonth=()=>rankLastMonth?previousRankingMonth():currentRankingMonth();
+const rankingRequestKey=(platform,month=selectedRankingMonth())=>platform+'/'+month;
+const rankPeriodSelection=()=>rankLastMonth?'previous':rankingPeriod;
+function rankPeriodEnd(month=selectedRankingMonth()){
+  if(month===currentRankingMonth())return new Date();
+  const [year,m]=month.split('-').map(Number);
+  return new Date(Date.UTC(year,m,1)-9*3600000-1);
+}
+const historicalRanks=Object.fromEntries(rankingPlatforms.map(p=>[p,cachedPublicData('ranking-previous-'+p)?.data??null]));
+const historicalPartnerRanks=Object.fromEntries(rankingPlatforms.map(p=>[p,cachedPublicData('partner-video-previous-'+p)?.data??null]));
+function rankSource(platform,month){
+  return month===currentRankingMonth()?(platform==='instagram'?growthRankings:socialRankings[platform]):historicalRanks[platform];
+}
+function partnerRankSource(platform,month){
+  const data=month===currentRankingMonth()?partnerVideoRankings[platform]:historicalPartnerRanks[platform];
+  return data?.month===month?data:null;
+}
 let rankingMetric = "views";
 let rankingPlatform = "instagram";
 let rankingRole="stylist";
 const partnerVideoRankings=Object.fromEntries(['instagram','tiktok','threads'].map(platform=>[platform,cachedPublicData('partner-video-first-'+platform)?.data??null]));
 const partnerVideoPromises=new Map(),partnerVideoTimes=new Map(),partnerVideoFailed=new Set();let partnerRankingFailed=false;
 let measurements=initialMeasurements.length ? initialMeasurements : (cachedMetrics?.data?.rows??[]);
-let savedAvatars = new Map();
+// Only the verified exact platform/username avatar endpoint may seed this cache.
+const cachedExactAvatars=cachedPublicData('avatar-exact-v1');
+let savedAvatars=indexSocialAvatars(cachedExactAvatars&&Date.now()-cachedExactAvatars.at<86400000&&Array.isArray(cachedExactAvatars.data)?cachedExactAvatars.data:[]);
+let avatarLiveReceived=false;
 const failedAvatarUrls=new Map();
-// Never hydrate profile images from the six-hour metrics/avatars cache. Metrics remain cached.
 let instagramAvatars=new Map();
 try {localStorage.removeItem('promotion-recent-avatars');}catch{}
 function avatarAccountKey(platform,username) {
@@ -1391,7 +1426,7 @@ function profileAvatar(name, account, platform) {
   const photo = accountAvatarPhoto(account,platform);
   return `<span class="avatar" aria-hidden="true">${escapeName([...name][0] ?? '')}
     ${photo ? `<img class="profile-avatar-photo" src="${escapeAttribute(photo)}" alt=""
-      loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}</span>`;
+      loading="eager" decoding="async" referrerpolicy="no-referrer">` : ''}</span>`;
 }
 function renderAvatarUsage(){
   const box=byId('avatar-usage');
@@ -1419,6 +1454,17 @@ function renderAvatarUsage(){
   if(missing.length){const note=document.createElement('p');note.className='usage-missing';note.textContent='未取得・表示失敗：'+missing.map(x=>x.name+'（'+x.platform+' @'+x.username+'）').join('、');box.append(note);}
 }
 let avatarTask=null;
+async function loadStoredAvatars(){
+  if(savedAvatars.size||showingSheet)return;
+  try{
+    const response=await readFetch('/api/social/avatars?cached=1',{cache:'no-store'},10000);
+    if(!response.ok)return;
+    const rows=await response.json();
+    if(avatarLiveReceived||!Array.isArray(rows))return;
+    savedAvatars=indexSocialAvatars(rows);
+    if(savedAvatars.size){savePublicData('avatar-exact-v1',rows);if(roster.length)showRoster();}
+  }catch{}
+}
 function loadProfileAvatars(force=false) {
   if(document.hidden||showingSheet)return Promise.resolve();
   if(avatarTask)return queueFresh(avatarTask,force,()=>loadProfileAvatars(true));
@@ -1432,7 +1478,7 @@ function loadProfileAvatars(force=false) {
     let retry=false;
     for(const [url,at] of failedAvatarUrls)if(Date.now()-at>60000){failedAvatarUrls.delete(url);retry=true;}
     const changed=avatarSignature(next)!==avatarSignature(savedAvatars)||retry;
-    savedAvatars=next;
+    savedAvatars=next;avatarLiveReceived=true;savePublicData('avatar-exact-v1',rows);
     if(changed && roster.length){showRoster();if(!activeStylist()&&pageMode()!=='people')showRankings();}
     renderAvatarUsage();
   } catch {} 
@@ -1917,13 +1963,14 @@ function rankingHandles(person, platform) {
   return [person?.[platform+'_username']].filter(Boolean);
 }
 function platformRankData(platform, month) {
-  const source = platform === 'instagram' ? growthRankings : socialRankings[platform];
-  if(source?.error)return source;
+  const source=rankSource(platform,month);
+  if(source?.error && source.month===month)return source;
   if(source?.month!==month)return null;
-  const now=new Date(Date.now()+9*3600000),today=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate())-9*3600000;
+  const now=new Date(rankPeriodEnd(month).getTime()+9*3600000),today=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate())-9*3600000;
   const monthStart=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1)-9*3600000;
-  const expected=rankingPeriod==='day'?today:rankingPeriod==='week'?Math.max(monthStart,today-((now.getUTCDay()+6)%7)*86400000):monthStart;
-  return source?.periods?.[rankingPeriod]?.start===expected?source:null;
+  const period=month===currentRankingMonth()?rankingPeriod:'month';
+  const expected=period==='day'?today:period==='week'?Math.max(monthStart,today-((now.getUTCDay()+6)%7)*86400000):monthStart;
+  return source?.periods?.[period]?.start===expected?source:null;
 }
 function accountGrowth(person, metric, platform, period) {
   const normalized = value => String(value??'').trim().replace(/^@/,'').toLowerCase();
@@ -1946,73 +1993,79 @@ function getRanked(metric, sources) {
     return {person,delta:values.length ? values.reduce((a,b)=>a+b,0) : null};
   }).filter(row => row.delta !== null).sort((a,b) => b.delta-a.delta || a.person.name.localeCompare(b.person.name,'ja'));
 }
-function refreshSocialRankings(force=false,requested=null,fresh=false) {
+function refreshSocialRankings(force=false,requested=null,fresh=false,month=selectedRankingMonth()) {
   if(viewingTest)return Promise.resolve();
-  if(!requested&&rankingRole==="partner")return refreshPartnerRanking(force,null,fresh);
+  if(!requested&&rankingRole==="partner")return refreshPartnerRanking(force,null,fresh,month);
   const platforms=requested??(rankingPlatform==='total'?rankingPlatforms:[rankingPlatform]);
-  const tasks=[];
+  const tasks=[],historical=month!==currentRankingMonth();
   for(const platform of platforms) {
-    if(socialRankingPromises.has(platform)){
-      const pending=socialRankingPromises.get(platform);
-      tasks.push(fresh?pending.then(()=>refreshSocialRankings(true,[platform],true)):pending);
+    const key=rankingRequestKey(platform,month);
+    if(socialRankingPromises.has(key)){
+      const pending=socialRankingPromises.get(key);
+      tasks.push(fresh?pending.then(()=>refreshSocialRankings(true,[platform],true,month)):pending);
       continue;
     }
-    if(!force && Date.now()-(socialRankingTimes[platform]??0)<5*60000)continue;
-    socialRankingPending.add(platform);socialRankingTimes[platform]=Date.now();
+    const prior=rankSource(platform,month);
+    if(!force&&prior?.month===month&&!prior.error&&Date.now()-(socialRankingTimes[key]??0)<(historical?6*3600000:5*60000))continue;
+    if(!force && Date.now()-(socialRankingTimes[key]??0)<15000)continue;
+    socialRankingPending.add(key);socialRankingTimes[key]=Date.now();
     const task=(async()=>{
       try{
-        const response=await readFetch(refreshPath('/api/social/rankings?platform='+platform,fresh),{cache:'no-store'},34000);
+        const path='/api/social/rankings?platform='+platform+(historical?'&month='+month:'');
+        const response=await readFetch(refreshPath(path,fresh),{cache:'no-store'},34000);
         if(!response.ok)throw Error('Social ranking');
         const data=await response.json();
-        if(!data?.periods||data.month!==dayKey.format(new Date()).slice(0,7))throw Error('Invalid social ranking');
-        const previous=platformRankData(platform,data.month);
+        if(!data?.periods||data.month!==month)throw Error('Invalid social ranking');
+        const previous=rankSource(platform,month);
         const comparable=d=>d?.periods?.month?.accounts?.some(a=>Number.isFinite(a.followers)||a.posts?.length);
-        if(previous?.periods && comparable(previous) && (data.incomplete||data.stale) && !comparable(data)) return;
-        if(platform==='instagram'){growthRankings=data;rankingFailed=false;}else socialRankings[platform]=data;
-        if(!data.stale&&!data.incomplete&&response.headers.get('X-Promotion-Cache')!=='stale')savePublicData('ranking-'+platform,data);
+        if(previous?.month===month&&previous?.periods&&comparable(previous)&&(data.incomplete||data.stale)&&!comparable(data))return;
+        if(historical)historicalRanks[platform]=data;
+        else if(platform==='instagram'){growthRankings=data;rankingFailed=false;}else socialRankings[platform]=data;
+        if(!data.stale&&!data.incomplete&&response.headers.get('X-Promotion-Cache')!=='stale')savePublicData((historical?'ranking-previous-':'ranking-')+platform,data);
         renderFetchStatus();
       }catch{
-        const old=platform==='instagram'?growthRankings:socialRankings[platform];
-        const fallback=old?.periods && old.month===dayKey.format(new Date()).slice(0,7)?{...old,stale:true}:{error:true};
-        if(platform==='instagram'){growthRankings=fallback;rankingFailed=true;}else socialRankings[platform]=fallback;
+        const old=rankSource(platform,month);
+        const fallback=old?.periods&&old.month===month?{...old,stale:true}:{error:true,month};
+        if(historical)historicalRanks[platform]=fallback;
+        else if(platform==='instagram'){growthRankings=fallback;rankingFailed=true;}else socialRankings[platform]=fallback;
       }finally{
-        socialRankingPending.delete(platform);socialRankingPromises.delete(platform);
+        socialRankingPending.delete(key);socialRankingPromises.delete(key);
         if(pageMode()!=='people')showRankings();
       }
     })();
-    socialRankingPromises.set(platform,task);tasks.push(task);
+    socialRankingPromises.set(key,task);tasks.push(task);
   }
   return Promise.allSettled(tasks);
 }
-
-
-
-function partnerPlatforms(){return rankingPlatform==='total'?['instagram','tiktok','threads']:[rankingPlatform];}
-function refreshPartnerRanking(force=false,requested=null,fresh=false) {
-  const tasks=[];
+function partnerPlatforms(){return rankingPlatform==='total'?rankingPlatforms:[rankingPlatform];}
+function refreshPartnerRanking(force=false,requested=null,fresh=false,month=selectedRankingMonth()) {
+  const tasks=[],historical=month!==currentRankingMonth();
   for(const platform of requested??partnerPlatforms()){
-    if(partnerVideoPromises.has(platform)){
-      const pending=partnerVideoPromises.get(platform);
-      tasks.push(fresh?pending.then(()=>refreshPartnerRanking(true,[platform],true)):pending);
+    const key=rankingRequestKey(platform,month);
+    if(partnerVideoPromises.has(key)){
+      const pending=partnerVideoPromises.get(key);
+      tasks.push(fresh?pending.then(()=>refreshPartnerRanking(true,[platform],true,month)):pending);
       continue;
     }
-    if(!force&&Date.now()-(partnerVideoTimes.get(platform)??0)<5*60000)continue;
-    partnerVideoTimes.set(platform,Date.now());partnerVideoFailed.delete(platform);
+    if(!force&&partnerRankSource(platform,month)&&Date.now()-(partnerVideoTimes.get(key)??0)<(historical?6*3600000:5*60000))continue;
+    if(!force&&Date.now()-(partnerVideoTimes.get(key)??0)<15000)continue;
+    partnerVideoTimes.set(key,Date.now());partnerVideoFailed.delete(key);
     const task=(async()=>{
       try{
-        const response=await readFetch(refreshPath('/api/social/partner-video-rankings?platform='+platform,fresh),{cache:'no-store'},34000);
+        const path='/api/social/partner-video-rankings?platform='+platform+(historical?'&month='+month:'');
+        const response=await readFetch(refreshPath(path,fresh),{cache:'no-store'},34000);
         if(!response.ok)throw Error('Partner video rankings');
         const data=await response.json();
-        if(data.basis!=='first-measurement'||data.platform!==platform||data.month!==dayKey.format(new Date()).slice(0,7)||!Array.isArray(data.periods?.month?.videos))throw Error('Invalid partner video ranking');
-        partnerVideoRankings[platform]=data;
-        if(!data.incomplete&&response.headers.get('X-Promotion-Cache')!=='stale')savePublicData('partner-video-first-'+platform,data);
-      }catch{partnerVideoFailed.add(platform);}
+        if(data.basis!=='first-measurement'||data.platform!==platform||data.month!==month||!Array.isArray(data.periods?.month?.videos))throw Error('Invalid partner video ranking');
+        (historical?historicalPartnerRanks:partnerVideoRankings)[platform]=data;
+        if(!data.incomplete&&response.headers.get('X-Promotion-Cache')!=='stale')savePublicData((historical?'partner-video-previous-':'partner-video-first-')+platform,data);
+      }catch{partnerVideoFailed.add(key);}
       finally{
-        partnerVideoPromises.delete(platform);partnerRankingFailed=partnerVideoFailed.size>0;
+        partnerVideoPromises.delete(key);partnerRankingFailed=partnerVideoFailed.size>0;
         if(pageMode()!=='people'&&rankingRole==='partner')showRankings();
       }
     })();
-    partnerVideoPromises.set(platform,task);tasks.push(task);
+    partnerVideoPromises.set(key,task);tasks.push(task);
   }
   return Promise.allSettled(tasks);
 }
@@ -2038,7 +2091,7 @@ function videoGrowthMultiple(base,latest){
   return ratio.toLocaleString('ja-JP',{maximumFractionDigits:2})+'倍';
 }
 function showPartnerRankings(all,monthNow) {
-  const platforms=partnerPlatforms(),sources=platforms.map(platform=>({platform,data:partnerVideoRankings[platform]?.month===monthNow?partnerVideoRankings[platform]:null}));
+  const platforms=partnerPlatforms(),sources=platforms.map(platform=>({platform,data:partnerRankSource(platform,monthNow)}));
   const available=sources.filter(s=>s.data?.periods?.[rankingPeriod]),period=available[0]?.data?.periods?.[rankingPeriod];
   const rows=qualifiedVideoRows(available.flatMap(s=>s.data.periods[rankingPeriod].videos??[]),roster);
   const order=(a,b)=>(b.rate??-Infinity)-(a.rate??-Infinity)||(b.delta??-Infinity)-(a.delta??-Infinity)||b.capturedAt-a.capturedAt;
@@ -2048,20 +2101,20 @@ function showPartnerRankings(all,monthNow) {
   const registered=roster.flatMap(p=>(p.influencers??[]).filter(i=>!i.ended_at&&!i.is_test&&platforms.some(k=>i[k+'_username'])));
   const testRegistered=roster.some(p=>(p.influencers??[]).some(i=>!i.ended_at&&i.is_test&&platforms.some(k=>i[k+'_username'])));
   const current=rows.map(a=>a.capturedAt).filter(Number.isFinite);
-  const loading=platforms.some(p=>partnerVideoPromises.has(p));
-  const failed=platforms.some(p=>partnerVideoFailed.has(p));
+  const loading=platforms.some(p=>partnerVideoPromises.has(rankingRequestKey(p,monthNow)));
+  const failed=platforms.some(p=>partnerVideoFailed.has(rankingRequestKey(p,monthNow)));
   const isThreads=rankingPlatform==='threads';
   const combined=rankingPlatform==='total';
   byId('ranking-title').textContent=rankingSocialNames[rankingPlatform]+' コラボ'+(isThreads||combined?'投稿':'動画')+'の伸び';
   byId('ranking-metrics').hidden=true;
   byId('rank-all').hidden=all;
   byId('rank-all').textContent='全コラボ投稿のランキングを見る';
-  byId('ranking-date').textContent=period?'投稿日：'+dayLabel.format(new Date(period.start))+' 〜 '+dayLabel.format(new Date())+'（日本時間）':'';
+  byId('ranking-date').textContent=period?'投稿日：'+dayLabel.format(new Date(period.start))+' 〜 '+dayLabel.format(rankPeriodEnd(monthNow))+'（日本時間）':'';
   byId('ranking-status').textContent=sources.map(({platform,data})=>{
     const latest=rows.filter(r=>r.platform===platform).map(r=>r.capturedAt).filter(Number.isFinite);
-    return rankingSocialNames[platform]+': '+(latest.length?'最終計測 '+capturedLabel.format(new Date(Math.max(...latest)))+(data?.incomplete?'（一部履歴未取得）':''):partnerVideoPromises.has(platform)?'読み込み中…':partnerVideoFailed.has(platform)?'計測データ未取得':'計測待ち');
+    return rankingSocialNames[platform]+': '+(latest.length?'最終計測 '+capturedLabel.format(new Date(Math.max(...latest)))+(data?.incomplete?'（一部履歴未取得）':''):partnerVideoPromises.has(rankingRequestKey(platform,monthNow))?'読み込み中…':partnerVideoFailed.has(rankingRequestKey(platform,monthNow))?'計測データ未取得':'計測待ち');
   }).join(' · ');
-  byId('ranking-footnote').textContent='選んだ期間に投稿されたコラボ投稿を、取得済みの初回計測から最新の数値までの伸び率で比較します。初回が0回・比較記録不足は順位外です。'+(combined?' 総合にはThreadsの投稿閲覧数も含みます。':'');
+  byId('ranking-footnote').textContent='選んだ期間に投稿されたコラボ投稿を、取得済みの初回計測から選択期間末の数値までの伸び率で比較します。初回が0回・比較記録不足は順位外です。'+(combined?' 総合にはThreadsの投稿閲覧数も含みます。':'');
   const item=(row,i,unranked=false)=>{
     const {person,partner,platform,username,rate,delta,base,baseAt,latest,publishedAt}=row;
     const baseLabel='初回計測';
@@ -2084,11 +2137,11 @@ function showPartnerRankings(all,monthNow) {
 function showRankings() {
   const mode = pageMode();
   const all = mode === 'ranking';
-  const monthNow = dayKey.format(new Date()).slice(0,7);
+  const monthNow=selectedRankingMonth();
   for(const button of byId('ranking-role').querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.rankRole===rankingRole));
   if(rankingRole==='partner'){
     for(const button of byId('ranking-platforms').querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.rankPlatform===rankingPlatform));
-    for(const button of byId('ranking-period').querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.period===rankingPeriod));
+    for(const button of byId('ranking-period').querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.period===rankPeriodSelection()));
     showPartnerRankings(all,monthNow);return;
   }
   byId('rank-all').textContent='全員のランキングを見る';
@@ -2096,18 +2149,18 @@ function showRankings() {
   const sourceData = platforms.map(platform => ({platform,data:platformRankData(platform,monthNow)}));
   const sources = sourceData.filter(({data})=>data?.periods?.[rankingPeriod]).map(({platform,data})=>({platform,period:data.periods[rankingPeriod]}));
   const period = sources[0]?.period;
-  const loaded = !rosterRefreshing && sourceData.every(({platform,data})=> data || (!socialRankingPending.has(platform) && socialRankingTimes[platform]));
+  const loaded = !rosterRefreshing && sourceData.every(({platform,data})=> data || (!socialRankingPending.has(rankingRequestKey(platform,monthNow)) && socialRankingTimes[rankingRequestKey(platform,monthNow)]));
   const metricKeys = all ? [rankingMetric] : ['views','followers','likes'];
   byId('ranking-title').textContent = rankingSocialNames[rankingPlatform] + (all ? ' 全員ランキング' : ' 伸びランキング');
   byId('ranking-metrics').hidden = !all;
   byId('rank-all').hidden = all;
-  byId('ranking-date').textContent = period ? dayLabel.format(new Date(period.start)) + ' 〜 ' + dayLabel.format(new Date()) + '（日本時間）' : '';
-  const status = sourceData.map(({platform,data}) => rankingSocialNames[platform]+': '+(data?.latest?'最終計測 '+capturedLabel.format(new Date(data.latest))+(data.incomplete?'（一部履歴未取得）':''):data?.error||(!socialRankingPending.has(platform)&&socialRankingTimes[platform])&&!data?'計測データ未取得':data?'今月の計測待ち':'読み込み中…')).join(' · ');
+  byId('ranking-date').textContent = period ? dayLabel.format(new Date(period.start)) + ' 〜 ' + dayLabel.format(rankPeriodEnd(monthNow)) + '（日本時間）' : '';
+  const status = sourceData.map(({platform,data}) => rankingSocialNames[platform]+': '+(data?.latest?'最終計測 '+capturedLabel.format(new Date(data.latest))+(data.incomplete?'（一部履歴未取得）':''):data?.error||(!socialRankingPending.has(rankingRequestKey(platform,monthNow))&&socialRankingTimes[rankingRequestKey(platform,monthNow)])&&!data?'計測データ未取得':data?'選択期間の計測待ち':'読み込み中…')).join(' · ');
   byId('ranking-status').textContent = status;
   byId('ranking-footnote').textContent = 'スタイリスト本人のアカウントのみ集計。インフルエンサーは対象外です。'+(rankingPlatform==='total'?'Instagram・TikTok・Threadsの取得できた増減を合算（再生数・閲覧数の合計）。SNSごとの欠測値は加算しません。':'複数アカウントは合算し、同じ投稿は重複集計しません。')+' 期間内に比較できる実測値のみを順位に含めます。';
   byId('ranking-metrics').querySelector('[data-metric="views"]').textContent=rankingPlatform==='threads'?'閲覧数':rankingPlatform==='total'?'再生・閲覧数':'再生数';
   for (const button of byId('ranking-platforms').querySelectorAll('button')) button.setAttribute('aria-pressed',String(button.dataset.rankPlatform===rankingPlatform));
-  for (const button of byId('ranking-period').querySelectorAll('button')) button.setAttribute('aria-pressed',String(button.dataset.period === rankingPeriod));
+  for (const button of byId('ranking-period').querySelectorAll('button')) button.setAttribute('aria-pressed',String(button.dataset.period===rankPeriodSelection()));
   for (const button of byId('ranking-metrics').querySelectorAll('button')) button.setAttribute('aria-pressed',String(button.dataset.metric === rankingMetric));
   byId('rank-panels').innerHTML = metricKeys.map(metric => {
     const [defaultLabel,unit] = rankMetrics[metric];
@@ -2136,8 +2189,8 @@ byId('ranking-role').onclick=event=>{
   refreshSocialRankings(role==='partner'&&partnerRankingFailed);
   showRankings();
 };
-byId('ranking-platforms').onclick = event => {const value=event.target.closest('[data-rank-platform]')?.dataset.rankPlatform;if(value){rankingPlatform=value;refreshSocialRankings(Boolean(platformRankData(value,dayKey.format(new Date()).slice(0,7))?.error));showRankings();}};
-byId('ranking-period').onclick = event => {const value=event.target.closest('[data-period]')?.dataset.period;if(value){rankingPeriod=value;showRankings();if(rankingRole==='stylist'&&rankingPlatform!=='total'&&!platformRankData(rankingPlatform,dayKey.format(new Date()).slice(0,7)))refreshSocialRankings(true);}};
+byId('ranking-platforms').onclick=event=>{const value=event.target.closest('[data-rank-platform]')?.dataset.rankPlatform;if(value){rankingPlatform=value;refreshSocialRankings(value!=='total'&&Boolean(platformRankData(value,selectedRankingMonth())?.error));showRankings();}};
+byId('ranking-period').onclick=event=>{const value=event.target.closest('[data-period]')?.dataset.period;if(!value)return;rankLastMonth=value==='previous';rankingPeriod=rankLastMonth?'month':value;refreshSocialRankings();showRankings();};
 byId('ranking-metrics').onclick = event => {const value=event.target.closest('[data-metric]')?.dataset.metric;if(value){rankingMetric=value;showRankings();}};
 byId('rank-panels').onclick = event => {
   const button=event.target.closest('[data-rank-id]');
@@ -2673,9 +2726,9 @@ function refreshVisibleInstagram(event) {
   }
   if(!manual&&event?.type==='visibilitychange'&&Date.now()-lastVisibleRefresh<60000)return;
   lastVisibleRefresh=Date.now();refreshManual=manual;visibleRefreshPending=manual;
-  const currentRole=rankingRole;
+  const currentRole=rankingRole,month=selectedRankingMonth();
   const visible=rankingPlatform==='total'?rankingPlatforms:[rankingPlatform];
-  const visibleRanking=pageMode()!=='people'?(currentRole==='partner'?refreshPartnerRanking(true,visible,manual):refreshSocialRankings(true,visible,manual)):Promise.resolve();
+  const visibleRanking=pageMode()!=='people'?(currentRole==='partner'?refreshPartnerRanking(true,visible,manual,month):refreshSocialRankings(true,visible,manual,month)):Promise.resolve();
   const selected=activeStylist(),handle=selectedInstagramHandle(selected);
   const tasks=[visibleRanking,getRoster(),loadInstagram(manual),loadProfileAvatars(manual),loadFollowerSummary(manual)];
   if(handle)tasks.push(loadHistory(handle,true));
@@ -2688,8 +2741,8 @@ function refreshVisibleInstagram(event) {
     await visibleRanking;
     const own=currentRole==='stylist'&&pageMode()!=='people'?rankingPlatforms.filter(p=>!visible.includes(p)):rankingPlatforms;
     const partners=currentRole==='partner'&&pageMode()!=='people'?rankingPlatforms.filter(p=>!visible.includes(p)):rankingPlatforms;
-    if(own.length)await refreshSocialRankings(manual,own,manual);
-    if(roster.some(person=>allInfluencers(person).length)&&partners.length)await refreshPartnerRanking(manual,partners,manual);
+    if(own.length)await refreshSocialRankings(manual,own,manual,month);
+    if(roster.some(person=>allInfluencers(person).length)&&partners.length)await refreshPartnerRanking(manual,partners,manual,month);
   })();
   const primary=Promise.allSettled(tasks);
   // Keep the real busy indicator until visible data requests finish; remaining tabs load in the background.
@@ -2718,14 +2771,14 @@ const initialLoad=()=>{
   // waiting on slow history/ranking requests; the visible screen updates as each arrives.
   void loadInstagram();
   void loadFollowerSummary();
-  setTimeout(()=>{if(!document.hidden)void loadProfileAvatars();},2200);
+  void loadStoredAvatars();
+  void loadProfileAvatars();
 };
 setTimeout(initialLoad,0);
 // Warm the other platform tabs after the first visible request; never delay the initial paint.
 setTimeout(()=>{if(!document.hidden){void refreshSocialRankings(false,rankingPlatforms);}},3000);
 setTimeout(()=>{if(!document.hidden){if(rosterFailed)getRoster();if(pageMode()!=='people'&&(rankingFailed||Object.values(socialRankings).some(data=>data?.error)))refreshSocialRankings(true);}},25000);
 
-if(promotionSession) void syncAdminSession();
 void nativePromotionFetch(PROMOTION_API+'/health',{cache:'no-store'}).then(r=>r.json()).then(h=>{byId('migration-notice').hidden=h.status==='connected'&&h.sheetWritesEnabled===true;}).catch(()=>{});
 </script></html>
 
