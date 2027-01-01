@@ -769,7 +769,7 @@ header{flex-wrap:wrap}
     <button type="button" data-metric="followers" aria-pressed="false">フォロワー</button>
     <button type="button" data-metric="likes" aria-pressed="false">いいね</button>
   </div>
-  <div id="rank-panels"></div>
+  <p id="rank-fresh-note" class="fresh-note" role="status" hidden></p><div id="rank-panels"></div>
   <button type="button" id="rank-all">全員のランキングを見る</button>
   <p id="ranking-footnote">スタイリスト本人のアカウントのみ集計。インフルエンサーは対象外です。複数アカウントは合算し、同じSNS内の同じ投稿は重複集計しません。比較できる記録がある数値のみ順位に含めます。</p>
 </section>
@@ -777,11 +777,11 @@ header{flex-wrap:wrap}
 <div class="row toolbar"><h2 id="directory-title">スタイリスト一覧</h2><small id="count"></small></div>
 <div class="row"><input type="search" id="find" placeholder="名前・@アカウントで検索" aria-label="スタイリスト・担当相手を検索"><select id="salon-filter" aria-label="店舗"><option value="">全店舗</option><option>本店</option><option>梅田店</option><option>福島店</option><option>未設定</option></select></div>
 <p id="roster-note" role="status">読み込み中…</p>
-<p id="login-needed" hidden>ログインを確認できません。 <a href="#admin-login" target="_top">管理者として再ログイン</a></p><div id="roster-list"></div>
+<p id="login-needed" hidden>ログインを確認できません。 <a href="#admin-login" target="_top">管理者として再ログイン</a></p><p id="roster-fresh-note" class="fresh-note" role="status" hidden></p><div id="roster-list"></div>
 </section>
 <section id="person-detail" hidden>
 <button id="back-to-people">‹ 一覧に戻る</button>
-<div id="person-content"></div>
+<p id="detail-fresh-note" class="fresh-note" role="status" hidden></p><div id="person-content"></div>
 </section>
 <style>.login-spinner{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:login-spin .75s linear infinite;vertical-align:-2px}@keyframes login-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.login-spinner{animation:none}}</style><dialog id="admin-login-dialog" aria-labelledby="admin-login-title">
 <form id="admin-pin-form" action="/admin-login" method="post">
@@ -1258,6 +1258,14 @@ function readFetch(url,options={},timeout=16000) {
 }
 const refreshPath=(path,force=false)=>force?path+(path.includes('?')?'&':'?')+'refresh=1':path;
 const rankingPlatforms=['instagram','tiktok','threads'];
+// Freshness belongs to this foreground visit, not to the age of localStorage.
+let foregroundCheck=null;
+const freshNeed=key=>!!foregroundCheck&&!foregroundCheck.has(key);
+function freshStart(key){const check=foregroundCheck;if(check&&!check.has(key))check.set(key,'pending');return check;}
+function freshFinish(check,key,ok){if(!check)return;check.set(key,ok?'ready':'fallback');if(foregroundCheck&&(check===foregroundCheck||!foregroundCheck.has(key)||foregroundCheck.get(key)==='pending')){foregroundCheck.set(key,ok?'ready':'fallback');applyFreshGate();}}
+const freshResponse=(response,data)=>!['stale','partial'].includes(response.headers.get('X-Promotion-Cache'))&&!data?.stale&&!data?.incomplete&&!data?.error;
+const rankFreshKey=(role,key)=>role+':'+key;
+const detailKey=(type,person)=>type+':'+person.id+'/'+person.revision;
 // Render cached content before fetching; share one background request per resource.
 function queueFresh(pending,force,run){return pending?(force?pending.then(run,run):pending):run();}
 
@@ -1559,16 +1567,17 @@ const socialRequests = new Set();
 async function loadSocialSnapshots(person, refresh = false) {
   const hasAccounts = [person,...allInfluencers(person)].some(account => account.tiktok_username || account.threads_username);
   const requestKey = person.id + '/' + person.revision;
+  const freshKey=detailKey('social',person);refresh=refresh||freshNeed(freshKey);
   if (!hasAccounts || socialRequests.has(requestKey) || (!refresh && socialSnapshots.has(requestKey))) return;
-  socialRequests.add(requestKey);
+  socialRequests.add(requestKey);const check=freshStart(freshKey);let verified=false;
   try {
-    const response = await readFetch('/api/social/snapshots?stylist=' + encodeURIComponent(person.id),{cache:'no-store'});
+    const response = await readFetch(refreshPath('/api/social/snapshots?stylist=' + encodeURIComponent(person.id),refresh),{cache:'no-store'});
     if (!response.ok) throw Error();
-    socialSnapshots.set(requestKey,await response.json());
+    const data=await response.json();verified=freshResponse(response,data)&&!data?.tiktok?.error&&!data?.threads?.error;if(!verified)throw Error('Previous social data');socialSnapshots.set(requestKey,data);
   } catch {
     if(!socialSnapshots.has(requestKey))socialSnapshots.set(requestKey,{tiktok:{error:true},threads:{error:true}});
   } finally {
-    socialRequests.delete(requestKey);
+    socialRequests.delete(requestKey);freshFinish(check,freshKey,verified);
     if (activeStylist()?.id === person.id) showDetail();
   }
 }
@@ -1809,19 +1818,20 @@ function cachedFollowerDetail(person) {
 let followerSummaryTask=null;
 function loadFollowerSummary(force=false) {
   if(followerSummaryTask)return queueFresh(followerSummaryTask,force,()=>loadFollowerSummary(true));
-  followerSummaryLoading = true;
+  followerSummaryLoading = true;const check=freshStart('followers');let verified=false;
   const task=(async()=>{
   try {
     const response = await readFetch(refreshPath('/api/social/follower-history',force),{cache:'no-store'},32000);
     if (!response.ok) throw Error();
     const data = await response.json();
     if (!Array.isArray(data.accounts)) throw Error();
+    verified=freshResponse(response,data);if(!verified)throw Error('Previous follower data');
     followerSummary = new Map(data.accounts.map(account=>[account.platform+'/'+account.username,account]));
     followerSummaryReady = true;followerSummaryFailed=false;
     savePublicData('followers',data.accounts);
     if (roster.length) showRoster();
   } catch { followerSummaryFailed=true; if(roster.length)showRoster(); }
-  finally {followerSummaryLoading=false;}
+  finally {followerSummaryLoading=false;freshFinish(check,'followers',verified);}
   })();
   followerSummaryTask=task.finally(()=>{followerSummaryTask=null;});
   return followerSummaryTask;
@@ -1830,13 +1840,15 @@ function loadFollowerSummary(force=false) {
 async function loadFollowerDetails(person, refresh = false) {
   const key = person.id+'/'+person.revision;
   cachedFollowerDetail(person);
+  const freshKey=detailKey('followers',person);refresh=refresh||freshNeed(freshKey);
   if (followerDetailLoading.has(key) || (!refresh && followerDetailLoaded.has(key))) return;
-  followerDetailLoading.add(key);
+  followerDetailLoading.add(key);const check=freshStart(freshKey);let verified=false;
   try {
-    const response = await readFetch('/api/social/follower-history?stylist='+encodeURIComponent(person.id),{cache:'no-store'},18000);
+    const response = await readFetch(refreshPath('/api/social/follower-history?stylist='+encodeURIComponent(person.id),refresh),{cache:'no-store'},18000);
     if (!response.ok) throw Error();
     const data = await response.json();
     if (!Array.isArray(data.accounts)) throw Error();
+    verified=freshResponse(response,data);if(!verified)throw Error('Previous follower data');
     followerDetails.set(key,data);
     savePublicData('follower-detail-last',{key,value:data});
   } catch {
@@ -1844,7 +1856,7 @@ async function loadFollowerDetails(person, refresh = false) {
     followerDetails.set(key,{...previous,failed:true});
   } finally {
     followerDetailLoaded.add(key);
-    followerDetailLoading.delete(key);
+    followerDetailLoading.delete(key);freshFinish(check,freshKey,verified);
     if (activeStylist()?.id === person.id) showDetail();
   }
 }
@@ -1999,23 +2011,26 @@ function refreshSocialRankings(force=false,requested=null,fresh=false,month=sele
   const platforms=requested??(rankingPlatform==='total'?rankingPlatforms:[rankingPlatform]);
   const tasks=[],historical=month!==currentRankingMonth();
   for(const platform of platforms) {
-    const key=rankingRequestKey(platform,month);
+    const key=rankingRequestKey(platform,month),freshKey=rankFreshKey('stylist',key);
+    const needsCheck=freshNeed(freshKey),forceThis=force||needsCheck,freshThis=fresh||needsCheck;
     if(socialRankingPromises.has(key)){
       const pending=socialRankingPromises.get(key);
-      tasks.push(fresh?pending.then(()=>refreshSocialRankings(true,[platform],true,month)):pending);
+      tasks.push(pending);
       continue;
     }
     const prior=rankSource(platform,month);
-    if(!force&&prior?.month===month&&!prior.error&&Date.now()-(socialRankingTimes[key]??0)<(historical?6*3600000:5*60000))continue;
-    if(!force && Date.now()-(socialRankingTimes[key]??0)<15000)continue;
+    if(!forceThis&&prior?.month===month&&!prior.error&&Date.now()-(socialRankingTimes[key]??0)<(historical?6*3600000:5*60000))continue;
+    if(!forceThis && Date.now()-(socialRankingTimes[key]??0)<15000)continue;
     socialRankingPending.add(key);socialRankingTimes[key]=Date.now();
+    const check=freshStart(freshKey);let verified=false;
     const task=(async()=>{
       try{
         const path='/api/social/rankings?platform='+platform+(historical?'&month='+month:'');
-        const response=await readFetch(refreshPath(path,fresh),{cache:'no-store'},34000);
+        const response=await readFetch(refreshPath(path,freshThis),{cache:'no-store'},34000);
         if(!response.ok)throw Error('Social ranking');
         const data=await response.json();
         if(!data?.periods||data.month!==month)throw Error('Invalid social ranking');
+        verified=freshResponse(response,data);
         const previous=rankSource(platform,month);
         const comparable=d=>d?.periods?.month?.accounts?.some(a=>Number.isFinite(a.followers)||a.posts?.length);
         if(previous?.month===month&&previous?.periods&&comparable(previous)&&(data.incomplete||data.stale)&&!comparable(data))return;
@@ -2029,6 +2044,7 @@ function refreshSocialRankings(force=false,requested=null,fresh=false,month=sele
         if(historical)historicalRanks[platform]=fallback;
         else if(platform==='instagram'){growthRankings=fallback;rankingFailed=true;}else socialRankings[platform]=fallback;
       }finally{
+        freshFinish(check,freshKey,verified);
         socialRankingPending.delete(key);socialRankingPromises.delete(key);
         if(pageMode()!=='people')showRankings();
       }
@@ -2041,26 +2057,31 @@ function partnerPlatforms(){return rankingPlatform==='total'?rankingPlatforms:[r
 function refreshPartnerRanking(force=false,requested=null,fresh=false,month=selectedRankingMonth()) {
   const tasks=[],historical=month!==currentRankingMonth();
   for(const platform of requested??partnerPlatforms()){
-    const key=rankingRequestKey(platform,month);
+    const key=rankingRequestKey(platform,month),freshKey=rankFreshKey('partner',key);
+    const needsCheck=freshNeed(freshKey),forceThis=force||needsCheck,freshThis=fresh||needsCheck;
     if(partnerVideoPromises.has(key)){
       const pending=partnerVideoPromises.get(key);
-      tasks.push(fresh?pending.then(()=>refreshPartnerRanking(true,[platform],true,month)):pending);
+      tasks.push(pending);
       continue;
     }
-    if(!force&&partnerRankSource(platform,month)&&Date.now()-(partnerVideoTimes.get(key)??0)<(historical?6*3600000:5*60000))continue;
-    if(!force&&Date.now()-(partnerVideoTimes.get(key)??0)<15000)continue;
+    if(!forceThis&&partnerRankSource(platform,month)&&Date.now()-(partnerVideoTimes.get(key)??0)<(historical?6*3600000:5*60000))continue;
+    if(!forceThis&&Date.now()-(partnerVideoTimes.get(key)??0)<15000)continue;
     partnerVideoTimes.set(key,Date.now());partnerVideoFailed.delete(key);
+    const check=freshStart(freshKey);let verified=false;
     const task=(async()=>{
       try{
         const path='/api/social/partner-video-rankings?platform='+platform+(historical?'&month='+month:'');
-        const response=await readFetch(refreshPath(path,fresh),{cache:'no-store'},34000);
+        const response=await readFetch(refreshPath(path,freshThis),{cache:'no-store'},34000);
         if(!response.ok)throw Error('Partner video rankings');
         const data=await response.json();
         if(data.basis!=='first-measurement'||data.platform!==platform||data.month!==month||!Array.isArray(data.periods?.month?.videos))throw Error('Invalid partner video ranking');
+        verified=freshResponse(response,data);
+        if(!verified&&partnerRankSource(platform,month))return;
         (historical?historicalPartnerRanks:partnerVideoRankings)[platform]=data;
         if(!data.incomplete&&response.headers.get('X-Promotion-Cache')!=='stale')savePublicData((historical?'partner-video-previous-':'partner-video-first-')+platform,data);
       }catch{partnerVideoFailed.add(key);}
       finally{
+        freshFinish(check,freshKey,verified);
         partnerVideoPromises.delete(key);partnerRankingFailed=partnerVideoFailed.size>0;
         if(pageMode()!=='people'&&rankingRole==='partner')showRankings();
       }
@@ -2135,6 +2156,7 @@ function showPartnerRankings(all,monthNow) {
 }
 
 function showRankings() {
+  applyFreshGate();
   const mode = pageMode();
   const all = mode === 'ranking';
   const monthNow=selectedRankingMonth();
@@ -2228,6 +2250,7 @@ function partnerFollowerChange(person,partner,platform) {
   return points.length>=2 && Number.isFinite(points[0].count) && Number.isFinite(points.at(-1).count) ? points.at(-1).count-points[0].count : null;
 }
 function showDetail() {
+  applyFreshGate();
   const person = activeStylist();
   const mode = pageMode();
   directory.hidden = Boolean(person) || mode !== 'people';
@@ -2377,7 +2400,7 @@ function showDetail() {
   };
   const monthSelect = byId('history-month');
   if (monthSelect) monthSelect.onchange = () => loadHistory(handle,true,monthSelect.value);
-  if (selectedPlatform==='Instagram' && !fullHistory && handle) loadHistory(handle);
+  if (selectedPlatform==='Instagram' && handle && (!fullHistory||freshNeed('history:'+handle))) loadHistory(handle);
   if (selectedPlatform!=='Instagram') loadSocialSnapshots(person);
   loadFollowerDetails(person);
   showTikTokMetrics(person.id);
@@ -2478,7 +2501,7 @@ byId('find').oninput = showRoster;
 byId('salon-filter').onchange = showRoster;
 let rosterRequest = 0;
 async function getRoster() {
-  const sequence = ++rosterRequest;
+  const sequence = ++rosterRequest;const check=freshStart('roster');let verified=false;
   try {
     const response = await readFetch('/api/stylists',{cache:'no-store'},10000);
     if (sequence !== rosterRequest) return;
@@ -2501,9 +2524,9 @@ async function getRoster() {
     if(roster.some(old=>data.some(next=>next.id===old.id&&next.revision!==old.revision))) {
       histories.clear(); historyRequests.clear(); measurements=[];
       try{localStorage.removeItem('promotion-recent-instagram');}catch{}
-      if(typeof loadInstagram==='function') loadInstagram();
+      if(typeof loadInstagram==='function'&&!instagramTask) loadInstagram(true);
     }
-    roster = data;rosterFailed=false;rosterRefreshing=false;savePublicData('roster',roster);
+    roster = data;rosterFailed=false;rosterRefreshing=false;verified=true;savePublicData('roster',roster);
     if(pageMode()!=='people')showRankings();
     if (encoded !== previousRoster || !roster.length) showRoster();
     previousRoster = encoded;
@@ -2514,7 +2537,7 @@ async function getRoster() {
     if(pageMode()!=='people')showRankings();
     byId('roster-note').hidden = false;
     byId('roster-note').textContent = roster.length?'一覧の更新に失敗しました。前回の一覧を表示中です。':'一覧を取得できませんでした。今すぐ更新を押してください。';
-  }
+  } finally {if(sequence===rosterRequest)freshFinish(check,'roster',verified);}
 }
 profile.onsubmit = async event => {
   event.preventDefault();
@@ -2620,32 +2643,35 @@ profile.onsubmit = async event => {
     setProfileSaving(false);
   }
 };
-getRoster();
 
 let loadingInstagram = false, instagramTask=null;
 const refreshInstagram = byId('refresh');
 const showingSheet = administrator && new URLSearchParams(location.search).get('sheet-preview') === '1';
 async function loadHistory(handle, refresh = false, month = null) {
   if (showingSheet || (!month && historyRequests.has(handle))) return;
+  const key='history:'+handle;
+  refresh=refresh||freshNeed(key);
   const previous = histories.get(handle);
   if (!refresh && previous) return;
+  const check=freshStart(key);let verified=false;
   const request = {handle};
   historyRequests.set(handle,request);
   try {
     const period = month ?? previous?.selectedMonth;
     const path = '/api/instagram/history/' + encodeURIComponent(handle) +
       (period ? '/' + encodeURIComponent(period) : '');
-    const response = await readFetch(path,{cache:'no-store'});
+    const response = await readFetch(refreshPath(path,refresh),{cache:'no-store'});
     if (!response.ok) throw Error('History HTTP ' + response.status);
     const data = await response.json();
     if (data?.handle !== handle || !Array.isArray(data.rows) || !Array.isArray(data.followerEdges)) {
       throw Error('Unexpected history response');
     }
+    verified=freshResponse(response,data);if(!verified)throw Error('Previous history');
     if (historyRequests.get(handle) === request) histories.set(handle,{...data,selectedMonth:period});
   } catch {
     if (historyRequests.get(handle) === request) histories.set(handle,{...previous,failed:true});
   } finally {
-    if (historyRequests.get(handle) === request) historyRequests.delete(handle);
+    if (historyRequests.get(handle) === request){historyRequests.delete(handle);freshFinish(check,key,verified);}
     if (selectedInstagramHandle(activeStylist()) === handle) showDetail();
   }
 }
@@ -2655,6 +2681,8 @@ function renderFetchStatus(failed = false) {
   const latestRank=Number(growthRankings?.latest??0);
   const time=Math.max(Number.isFinite(latestMeasurement)?latestMeasurement:0,Number.isFinite(latestRank)?latestRank:0);
   const notes = [];
+  if(foregroundCheck?.get('instagram')==='pending'){instagramStatus.textContent='最新データ確認中…';return;}
+  if(foregroundCheck?.get('instagram')==='fallback')notes.push('最新確認待ち');
   if (showingSheet) notes.push('テスト記録');
   if (time) {
     notes.push('最終取得 ' + capturedLabel.format(new Date(time)));
@@ -2669,7 +2697,7 @@ function instagramPostKey(row) {
 
 function loadInstagram(force=false) {
   if(instagramTask)return queueFresh(instagramTask,force,()=>loadInstagram(true));
-  loadingInstagram = true;
+  loadingInstagram = true;const check=freshStart('instagram');let verified=false;
   renderFetchStatus();
   const task=(async()=>{
   try {
@@ -2679,6 +2707,7 @@ function loadInstagram(force=false) {
     const payload = await response.json();
     const responseRows = payload;
     if (!Array.isArray(responseRows)) throw Error('Unexpected Instagram response');
+    verified=freshResponse(response,payload);if(!verified)throw Error('Previous Instagram data');
     const existing = new Map(measurements.map(row => [instagramPostKey(row),row]));
     const rows = responseRows.map(row => {
       const previous = existing.get(instagramPostKey(row));
@@ -2703,13 +2732,38 @@ function loadInstagram(force=false) {
     renderFetchStatus(true);
   } finally {
     loadingInstagram = false;
-    renderFetchStatus();
+    freshFinish(check,'instagram',verified);renderFetchStatus();
   }
   })();
   instagramTask=task.finally(()=>{instagramTask=null;});
   return instagramTask;
 }
-let lastVisibleRefresh=0,refreshTask=null,refreshManual=false,manualQueued=false,visibleRefreshPending=false;
+let lastVisibleRefresh=0,refreshTask=null,queuedForeground=false,queuedManual=false,retryTimer=null;
+function gateSection(section,note,keys){
+  const element=byId(section),message=byId(note);
+  if(!element||!message)return;
+  const states=foregroundCheck?keys.map(k=>foregroundCheck.get(k)):[],pending=states.some(s=>!s||s==='pending'),fallback=states.includes('fallback');
+  element.dataset.fresh=pending?'pending':fallback?'fallback':'ready';
+  message.hidden=!pending&&!fallback;
+  message.textContent=pending?'最新データを確認中…':fallback?'最新データの確認待ち · 前回の記録を表示しています':'';
+}
+function applyFreshGate(){
+  if(!foregroundCheck||viewingTest)return;
+  const month=selectedRankingMonth(),platforms=rankingPlatform==='total'?rankingPlatforms:[rankingPlatform];
+  gateSection('ranking-home','rank-fresh-note',['roster',...platforms.map(p=>rankFreshKey(rankingRole,rankingRequestKey(p,month)))]);
+  gateSection('directory','roster-fresh-note',['roster','instagram','followers']);
+  const person=activeStylist();
+  if(person){
+    const handle=selectedInstagramHandle(person),keys=['roster','instagram',detailKey('followers',person)];
+    const [, , type, partnerId]=location.hash.slice(1).split('/');
+    const partner=type==='influencer'?allInfluencers(person).find(a=>a.id===partnerId):undefined;
+    const account=partner??person,profileKey=partner?person.id+'/'+partner.id:person.id;
+    const platform=detailPlatforms.get(profileKey)??socialPlatforms.find(({key})=>account[key])?.label??'Instagram';
+    if(platform==='Instagram'&&handle)keys.push('history:'+handle);
+    if(platform!=='Instagram'&&[person,...allInfluencers(person)].some(a=>a.tiktok_username||a.threads_username))keys.push(detailKey('social',person));
+    gateSection('person-detail','detail-fresh-note',keys);
+  }
+}
 function syncRefreshStatus(busy=false){
   refreshInstagram.disabled=false;
   refreshInstagram.setAttribute('aria-busy',String(busy));
@@ -2717,68 +2771,63 @@ function syncRefreshStatus(busy=false){
 }
 function refreshVisibleInstagram(event) {
   if(document.hidden)return;
-  const manual=event?.type==='click';
-  if(manual)syncRefreshStatus(true);
+  const manual=event?.type==='click',foreground=['startup','visibilitychange','pageshow','focus'].includes(event?.type);
+  if(foreground&&event.type!=='startup'&&Date.now()-lastVisibleRefresh<1000)return refreshTask;
   if(refreshTask){
-    // A tap during an automatic update is not lost. Run one genuine manual pass afterwards.
-    if(manual&&(!refreshManual||!visibleRefreshPending))manualQueued=true;
+    if(manual){queuedManual=true;syncRefreshStatus(true);}
+    if(foreground)queuedForeground=true;
     return refreshTask;
   }
-  if(!manual&&event?.type==='visibilitychange'&&Date.now()-lastVisibleRefresh<60000)return;
-  lastVisibleRefresh=Date.now();refreshManual=manual;visibleRefreshPending=manual;
-  const currentRole=rankingRole,month=selectedRankingMonth();
-  const visible=rankingPlatform==='total'?rankingPlatforms:[rankingPlatform];
-  const visibleRanking=pageMode()!=='people'?(currentRole==='partner'?refreshPartnerRanking(true,visible,manual,month):refreshSocialRankings(true,visible,manual,month)):Promise.resolve();
+  lastVisibleRefresh=Date.now();
+  if(foreground||!foregroundCheck){foregroundCheck=new Map();applyFreshGate();}
+  if(!foregroundCheck.has('instagram'))foregroundCheck.set('instagram','pending');
+  if(manual||foreground)syncRefreshStatus(true);
+  const currentRole=rankingRole,month=selectedRankingMonth(),visible=rankingPlatform==='total'?rankingPlatforms:[rankingPlatform],inRanking=pageMode()!=='people';
+  const visibleRanking=inRanking?(currentRole==='partner'?refreshPartnerRanking(true,visible,true,month):refreshSocialRankings(true,visible,true,month)):Promise.resolve();
   const selected=activeStylist(),handle=selectedInstagramHandle(selected);
-  const tasks=[visibleRanking,getRoster(),loadInstagram(manual),loadProfileAvatars(manual),loadFollowerSummary(manual)];
+  const rosterTask=getRoster();
+  const tasks=[visibleRanking,rosterTask,loadInstagram(true),loadFollowerSummary(true)];
+  // Profile photos have an independent fast path; a slow image must not hold up fresh numbers.
+  void loadStoredAvatars();void loadProfileAvatars(true);
   if(handle)tasks.push(loadHistory(handle,true));
   if(selected)tasks.push(loadSocialSnapshots(selected,true),loadFollowerDetails(selected,true));
   if(selected&&detail.querySelector('.tiktok-metrics'))tasks.push(loadTikTokMetrics(selected.id));
   if(!usageBox.hidden)void readUsage();
-  // Prioritize the screen the user is looking at, then populate the other SNS/role tabs
-  // without blocking navigation or discarding any already-rendered metrics.
-  const others=(async()=>{
-    await visibleRanking;
-    const own=currentRole==='stylist'&&pageMode()!=='people'?rankingPlatforms.filter(p=>!visible.includes(p)):rankingPlatforms;
-    const partners=currentRole==='partner'&&pageMode()!=='people'?rankingPlatforms.filter(p=>!visible.includes(p)):rankingPlatforms;
-    if(own.length)await refreshSocialRankings(manual,own,manual,month);
-    if(roster.some(person=>allInfluencers(person).length)&&partners.length)await refreshPartnerRanking(manual,partners,manual,month);
+  // Fetch remaining tabs after the visible calculation. On demand tab changes request a fresh result too.
+  void (async()=>{
+    await Promise.allSettled([visibleRanking,rosterTask]);
+    if(document.hidden)return;
+    const own=currentRole==='stylist'&&inRanking?rankingPlatforms.filter(p=>!visible.includes(p)):rankingPlatforms;
+    const partners=currentRole==='partner'&&inRanking?rankingPlatforms.filter(p=>!visible.includes(p)):rankingPlatforms;
+    if(own.length)await refreshSocialRankings(false,own,false,month);
+    if(!document.hidden&&roster.some(person=>allInfluencers(person).length)&&partners.length)await refreshPartnerRanking(false,partners,false,month);
   })();
-  const primary=Promise.allSettled(tasks);
-  // Keep the real busy indicator until visible data requests finish; remaining tabs load in the background.
-  if(manual)void primary.finally(()=>{visibleRefreshPending=false;if(!manualQueued)syncRefreshStatus(false);});
-  refreshTask=Promise.allSettled([primary,others]).finally(()=>{
-    refreshTask=null;refreshManual=false;renderFetchStatus();
-    if(manualQueued){manualQueued=false;refreshVisibleInstagram({type:'click'});}
-    else syncRefreshStatus(false);
+  refreshTask=Promise.allSettled(tasks).finally(()=>{
+    refreshTask=null;applyFreshGate();renderFetchStatus();
+    if(queuedManual||queuedForeground){
+      const type=queuedManual?'click':'startup';queuedManual=false;queuedForeground=false;refreshVisibleInstagram({type});return;
+    }
+    syncRefreshStatus(false);
+    if(foreground&&foregroundCheck&&[...foregroundCheck.values()].includes('fallback')){
+      clearTimeout(retryTimer);retryTimer=setTimeout(()=>{if(!document.hidden)refreshVisibleInstagram({type:'retry'});},20000);
+    }
   });
   return refreshTask;
 }
 const refreshStatusStyle=document.createElement('style');
-refreshStatusStyle.textContent='#refresh{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:8.2em}#refresh[aria-busy=true]::before{content:"";width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:login-spin .75s linear infinite;flex:none}@media(prefers-reduced-motion:reduce){#refresh[aria-busy=true]::before{animation:none}}';
+refreshStatusStyle.textContent='#refresh{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:8.2em}#refresh[aria-busy=true]::before{content:"";width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:login-spin .75s linear infinite;flex:none}.fresh-note{padding:12px 14px;color:var(--accent-ink);font-size:14px;border:1px solid rgba(130,140,180,.28);border-radius:12px}.fresh-note[hidden]{display:none!important}#ranking-home[data-fresh=pending] #rank-panels,#ranking-home[data-fresh=pending] #ranking-date,#ranking-home[data-fresh=pending] #ranking-status,#person-detail[data-fresh=pending] #person-content{display:none}#directory[data-fresh=pending] .member .value,#directory[data-fresh=pending] .member-metrics{visibility:hidden}@media(prefers-reduced-motion:reduce){#refresh[aria-busy=true]::before{animation:none}}';
 document.head.append(refreshStatusStyle);
 syncRefreshStatus();
 refreshInstagram.addEventListener('click',refreshVisibleInstagram);
-document.addEventListener('visibilitychange', refreshVisibleInstagram);
-setInterval(refreshVisibleInstagram, 5 * 60 * 1000);
+document.addEventListener('visibilitychange',refreshVisibleInstagram);
+window.addEventListener('pageshow',event=>{if(event.persisted)refreshVisibleInstagram(event);});
+window.addEventListener('focus',refreshVisibleInstagram);
+setInterval(refreshVisibleInstagram,5*60*1000);
+// Begin the foreground read before the first rendering of numbers.
+refreshVisibleInstagram({type:'startup'});
 showDetail();
 if(roster.length)showRoster();
 renderFetchStatus();
-// Render navigation and cached content first. Fetch only what the current screen needs.
-const initialLoad=()=>{
-  if(document.hidden)return;
-  // Paint cached roster, ranking and counts first. Independent reads start without
-  // waiting on slow history/ranking requests; the visible screen updates as each arrives.
-  void loadInstagram();
-  void loadFollowerSummary();
-  void loadStoredAvatars();
-  void loadProfileAvatars();
-};
-setTimeout(initialLoad,0);
-// Warm the other platform tabs after the first visible request; never delay the initial paint.
-setTimeout(()=>{if(!document.hidden){void refreshSocialRankings(false,rankingPlatforms);}},3000);
-setTimeout(()=>{if(!document.hidden){if(rosterFailed)getRoster();if(pageMode()!=='people'&&(rankingFailed||Object.values(socialRankings).some(data=>data?.error)))refreshSocialRankings(true);}},25000);
-
 void nativePromotionFetch(PROMOTION_API+'/health',{cache:'no-store'}).then(r=>r.json()).then(h=>{byId('migration-notice').hidden=h.status==='connected'&&h.sheetWritesEnabled===true;}).catch(()=>{});
 </script></html>
 
