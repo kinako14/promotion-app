@@ -832,13 +832,24 @@ const PROMOTION_API = 'https://gbicesfhbopfjwtmvhgi.supabase.co/functions/v1/pro
 const nativePromotionFetch = window.fetch.bind(window);
 const promotionSessionKey='promotion-admin-session-v2';
 let promotionSession='';
+let promotionSessionRevision=0;
 function persistPromotionSession(value){
-  promotionSession=value||'';
-  try{if(value)localStorage.setItem(promotionSessionKey,value);else localStorage.removeItem(promotionSessionKey);}catch{}
-  try{sessionStorage.removeItem('promotion-stage-session');}catch{}
+  const next=value||'';
+  if(next!==promotionSession)promotionSessionRevision++;
+  promotionSession=next;
+  // Keep a same-tab fallback if persistent storage is temporarily unavailable.
+  try{if(next)localStorage.setItem(promotionSessionKey,next);else localStorage.removeItem(promotionSessionKey);}catch{}
+  try{if(next)sessionStorage.setItem('promotion-stage-session',next);else sessionStorage.removeItem('promotion-stage-session');}catch{}
 }
-try{promotionSession=localStorage.getItem(promotionSessionKey)||sessionStorage.getItem('promotion-stage-session')||'';if(promotionSession)persistPromotionSession(promotionSession);}catch{}
-window.addEventListener('storage',event=>{if(event.key===promotionSessionKey){promotionSession=event.newValue||'';void syncAdminSession();}});
+try{promotionSession=localStorage.getItem(promotionSessionKey)||'';}catch{}
+if(!promotionSession)try{promotionSession=sessionStorage.getItem('promotion-stage-session')||'';}catch{}
+if(promotionSession)persistPromotionSession(promotionSession);
+window.addEventListener('storage',event=>{if(event.key===promotionSessionKey){
+  promotionSessionRevision++;promotionSession=event.newValue||'';
+  try{if(promotionSession)sessionStorage.setItem('promotion-stage-session',promotionSession);else sessionStorage.removeItem('promotion-stage-session');}catch{}
+  if(!promotionSession)setAdminMode(false);
+  else void syncAdminSession();
+}});
 window.fetch = async (input, options={}) => {
   if (typeof input !== 'string' || !/^\/(api\/|admin-)/.test(input)) return nativePromotionFetch(input,options);
   const headers = new Headers(options.headers || {});
@@ -847,7 +858,7 @@ window.fetch = async (input, options={}) => {
     (/^\/api\/(?:stylists|social\/avatars|social\/follower-history|instagram\/snapshots\?source=sheet|social\/rankings\?platform=(?:instagram|tiktok|threads)|social\/partner-rankings|social\/partner-video-rankings\?platform=(?:instagram|tiktok|threads))$/.test(cleanInput));
   if (promotionSession && !publicRead) headers.set('X-Promotion-Session',promotionSession);
   const response=await nativePromotionFetch(PROMOTION_API+input,{...options,headers,credentials:'omit'});
-  if ((input==='/admin-login'||input==='/admin-session') && response.ok) {
+  if (input==='/admin-login' && response.ok) {
     const data=await response.clone().json();
     if(data.session)persistPromotionSession(data.session);
   }
@@ -856,7 +867,7 @@ window.fetch = async (input, options={}) => {
 };
 
 let administrator=false;
-let adminUiRevision=0,adminChecking=Boolean(promotionSession),adminCheckTask=null;
+let adminUiRevision=0,adminChecking=Boolean(promotionSession),adminCheckTask=null,adminRetryTimer=null;
 function updateAdminHeader() {
   for (const id of ['register','admin-logout']) document.getElementById(id).hidden = !administrator;
   const login=document.getElementById('admin-login');
@@ -888,14 +899,18 @@ function setAdminMode(enabled) {
 }
 function syncAdminSession() {
   if(adminCheckTask)return adminCheckTask;
-  const revision=adminUiRevision;
-  adminChecking=Boolean(promotionSession)&&!administrator;updateAdminHeader();
+  if(!promotionSession){adminChecking=false;updateAdminHeader();return Promise.resolve();}
+  const revision=adminUiRevision, sessionRevision=promotionSessionRevision;
+  adminChecking=!administrator;updateAdminHeader();
+  let retry=false;
   const task=(async()=>{
   try {
     const response=await fetch('/admin-session',{cache:'no-store',credentials:'same-origin',headers:{Accept:'application/json'},priority:'high',signal:AbortSignal.timeout(12000)});
-    if(!response.ok)return;
+    if(!response.ok){retry=true;return;}
     const data=await response.json();
-    if(revision!==adminUiRevision||typeof data.administrator!=='boolean')return;
+    if(revision!==adminUiRevision||sessionRevision!==promotionSessionRevision)return;
+    if(typeof data.administrator!=='boolean'){retry=true;return;}
+    if(data.administrator&&typeof data.session==='string'&&data.session)persistPromotionSession(data.session);
     if(!data.administrator)persistPromotionSession('');
     if(administrator&&!data.administrator) {
       setAdminMode(false);
@@ -903,10 +918,15 @@ function syncAdminSession() {
       message.textContent='ログイン状態を確認できませんでした。もう一度ログインしてください。';
       message.hidden=false;
     } else if(data.administrator&&!administrator)setAdminMode(true);
-  } catch { /* A transient connection problem must not interrupt the current screen. */ }
+  } catch {retry=true;}
   finally {adminChecking=false;updateAdminHeader();}
   })();
-  adminCheckTask=task.finally(()=>{adminCheckTask=null;});
+  adminCheckTask=task.finally(()=>{
+    adminCheckTask=null;
+    clearTimeout(adminRetryTimer);
+    if(promotionSession&&sessionRevision!==promotionSessionRevision&&!administrator)void syncAdminSession();
+    else if(retry&&promotionSession&&!document.hidden)adminRetryTimer=setTimeout(()=>{if(!document.hidden)void syncAdminSession();},15000);
+  });
   return adminCheckTask;
 }
 // Validation starts before roster, ranking and sheet requests compete for connections.
@@ -944,7 +964,7 @@ adminPinForm.addEventListener('submit',async event=>{
     const response=await fetch('/admin-login',{method:'POST',credentials:'same-origin',cache:'no-store',
       headers:{Accept:'application/json'},body:new URLSearchParams(new FormData(adminPinForm)),signal:AbortSignal.timeout(20000)});
     const result=await response.json().catch(()=>null);
-    if(!response.ok||!result?.ok)throw Error(result?.message||'ログインできませんでした。もう一度お試しください。');
+    if(!response.ok||!result?.ok||!promotionSession)throw Error(result?.message||'ログインできませんでした。もう一度お試しください。');
     adminPinForm.reset();
     // The server already authenticated the password. Close immediately, preserve loaded data,
     // and switch the current screen to admin mode instead of waiting for sheet preloading.
@@ -1267,7 +1287,7 @@ const freshResponse=(response,data)=>!['stale','partial'].includes(response.head
 const rankFreshKey=(role,key)=>role+':'+key;
 const detailKey=(type,person)=>type+':'+person.id+'/'+person.revision;
 // Render cached content before fetching; share one background request per resource.
-function queueFresh(pending,force,run){return pending?(force?pending.then(run,run):pending):run();}
+function queueFresh(pending,force,run){return pending||run();}
 
 const viewingTest = administrator && new URLSearchParams(location.search).get('sheet-preview') === '1';
 function readErrorReason(error) {
@@ -1825,10 +1845,10 @@ function loadFollowerSummary(force=false) {
     if (!response.ok) throw Error();
     const data = await response.json();
     if (!Array.isArray(data.accounts)) throw Error();
-    verified=freshResponse(response,data);if(!verified)throw Error('Previous follower data');
+    verified=freshResponse(response,data);if(!verified&&followerSummary.size) return;
     followerSummary = new Map(data.accounts.map(account=>[account.platform+'/'+account.username,account]));
     followerSummaryReady = true;followerSummaryFailed=false;
-    savePublicData('followers',data.accounts);
+    if(verified||!cachedPublicData('followers'))savePublicData('followers',data.accounts);
     if (roster.length) showRoster();
   } catch { followerSummaryFailed=true; if(roster.length)showRoster(); }
   finally {followerSummaryLoading=false;freshFinish(check,'followers',verified);}
@@ -2012,7 +2032,7 @@ function refreshSocialRankings(force=false,requested=null,fresh=false,month=sele
   const tasks=[],historical=month!==currentRankingMonth();
   for(const platform of platforms) {
     const key=rankingRequestKey(platform,month),freshKey=rankFreshKey('stylist',key);
-    const needsCheck=freshNeed(freshKey),forceThis=force||needsCheck,freshThis=fresh||needsCheck;
+    const needsCheck=freshNeed(freshKey),forceThis=force||needsCheck,freshThis=fresh;
     if(socialRankingPromises.has(key)){
       const pending=socialRankingPromises.get(key);
       tasks.push(pending);
@@ -2033,10 +2053,10 @@ function refreshSocialRankings(force=false,requested=null,fresh=false,month=sele
         verified=freshResponse(response,data);
         const previous=rankSource(platform,month);
         const comparable=d=>d?.periods?.month?.accounts?.some(a=>Number.isFinite(a.followers)||a.posts?.length);
-        if(previous?.month===month&&previous?.periods&&comparable(previous)&&(data.incomplete||data.stale)&&!comparable(data))return;
+        if(previous?.month===month&&previous?.periods&&comparable(previous)&&(!verified&&(!comparable(data)||Number(previous.latest||0)>=Number(data.latest||0))))return;
         if(historical)historicalRanks[platform]=data;
         else if(platform==='instagram'){growthRankings=data;rankingFailed=false;}else socialRankings[platform]=data;
-        if(!data.stale&&!data.incomplete&&response.headers.get('X-Promotion-Cache')!=='stale')savePublicData((historical?'ranking-previous-':'ranking-')+platform,data);
+        if(!data.stale&&!data.incomplete&&(response.headers.get('X-Promotion-Cache')!=='stale'||!previous?.periods))savePublicData((historical?'ranking-previous-':'ranking-')+platform,data);
         renderFetchStatus();
       }catch{
         const old=rankSource(platform,month);
@@ -2058,7 +2078,7 @@ function refreshPartnerRanking(force=false,requested=null,fresh=false,month=sele
   const tasks=[],historical=month!==currentRankingMonth();
   for(const platform of requested??partnerPlatforms()){
     const key=rankingRequestKey(platform,month),freshKey=rankFreshKey('partner',key);
-    const needsCheck=freshNeed(freshKey),forceThis=force||needsCheck,freshThis=fresh||needsCheck;
+    const needsCheck=freshNeed(freshKey),forceThis=force||needsCheck,freshThis=fresh;
     if(partnerVideoPromises.has(key)){
       const pending=partnerVideoPromises.get(key);
       tasks.push(pending);
@@ -2078,7 +2098,7 @@ function refreshPartnerRanking(force=false,requested=null,fresh=false,month=sele
         verified=freshResponse(response,data);
         if(!verified&&partnerRankSource(platform,month))return;
         (historical?historicalPartnerRanks:partnerVideoRankings)[platform]=data;
-        if(!data.incomplete&&response.headers.get('X-Promotion-Cache')!=='stale')savePublicData((historical?'partner-video-previous-':'partner-video-first-')+platform,data);
+        if(!data.incomplete)savePublicData((historical?'partner-video-previous-':'partner-video-first-')+platform,data);
       }catch{partnerVideoFailed.add(key);}
       finally{
         freshFinish(check,freshKey,verified);
@@ -2681,8 +2701,8 @@ function renderFetchStatus(failed = false) {
   const latestRank=Number(growthRankings?.latest??0);
   const time=Math.max(Number.isFinite(latestMeasurement)?latestMeasurement:0,Number.isFinite(latestRank)?latestRank:0);
   const notes = [];
-  if(foregroundCheck?.get('instagram')==='pending'){instagramStatus.textContent='最新データ確認中…';return;}
-  if(foregroundCheck?.get('instagram')==='fallback')notes.push('最新確認待ち');
+  if(foregroundCheck?.get('instagram')==='pending'&&!time){instagramStatus.textContent='最新データ確認中…';return;}
+  if(foregroundCheck?.get('instagram')==='fallback'&&!time)notes.push('最新確認待ち');
   if (showingSheet) notes.push('テスト記録');
   if (time) {
     notes.push('最終取得 ' + capturedLabel.format(new Date(time)));
@@ -2707,7 +2727,7 @@ function loadInstagram(force=false) {
     const payload = await response.json();
     const responseRows = payload;
     if (!Array.isArray(responseRows)) throw Error('Unexpected Instagram response');
-    verified=freshResponse(response,payload);if(!verified)throw Error('Previous Instagram data');
+    verified=freshResponse(response,payload);if(!verified&&measurements.length)return;
     const existing = new Map(measurements.map(row => [instagramPostKey(row),row]));
     const rows = responseRows.map(row => {
       const previous = existing.get(instagramPostKey(row));
@@ -2716,7 +2736,7 @@ function loadInstagram(force=false) {
     });
     const changed = JSON.stringify(measurements) !== JSON.stringify(rows);
     measurements = rows;instagramCached=false;
-    if(!showingSheet)savePublicData('instagram',{rows,rankings:growthRankings});
+    if(!showingSheet&&(verified||!cachedPublicData('instagram')))savePublicData('instagram',{rows,rankings:growthRankings});
     let avatarsChanged=false;
     if(!showingSheet) {
       const next=indexInstagramAvatars(rows);
@@ -2745,7 +2765,7 @@ function gateSection(section,note,keys){
   const states=foregroundCheck?keys.map(k=>foregroundCheck.get(k)):[],pending=states.some(s=>!s||s==='pending'),fallback=states.includes('fallback');
   element.dataset.fresh=pending?'pending':fallback?'fallback':'ready';
   message.hidden=!pending&&!fallback;
-  message.textContent=pending?'最新データを確認中…':fallback?'最新データの確認待ち · 前回の記録を表示しています':'';
+  message.textContent=pending?'最新データをバックグラウンドで確認中…':fallback?'取得済みの記録を表示中 · 自動で再確認します':'';
 }
 function applyFreshGate(){
   if(!foregroundCheck||viewingTest)return;
@@ -2775,20 +2795,20 @@ function refreshVisibleInstagram(event) {
   if(foreground&&event.type!=='startup'&&Date.now()-lastVisibleRefresh<1000)return refreshTask;
   if(refreshTask){
     if(manual){queuedManual=true;syncRefreshStatus(true);}
-    if(foreground)queuedForeground=true;
+    // Resume events can arrive together; share the already running check.
     return refreshTask;
   }
   lastVisibleRefresh=Date.now();
-  if(foreground||!foregroundCheck){foregroundCheck=new Map();applyFreshGate();}
+  if((foreground&&event.type!=='startup')||!foregroundCheck){foregroundCheck=new Map();applyFreshGate();}
   if(!foregroundCheck.has('instagram'))foregroundCheck.set('instagram','pending');
-  if(manual||foreground)syncRefreshStatus(true);
+  if(manual)syncRefreshStatus(true);
   const currentRole=rankingRole,month=selectedRankingMonth(),visible=rankingPlatform==='total'?rankingPlatforms:[rankingPlatform],inRanking=pageMode()!=='people';
-  const visibleRanking=inRanking?(currentRole==='partner'?refreshPartnerRanking(true,visible,true,month):refreshSocialRankings(true,visible,true,month)):Promise.resolve();
+  const visibleRanking=inRanking?(currentRole==='partner'?refreshPartnerRanking(true,visible,manual,month):refreshSocialRankings(true,visible,manual,month)):Promise.resolve();
   const selected=activeStylist(),handle=selectedInstagramHandle(selected);
   const rosterTask=getRoster();
-  const tasks=[visibleRanking,rosterTask,loadInstagram(true),loadFollowerSummary(true)];
+  const tasks=[visibleRanking,rosterTask,loadInstagram(manual),loadFollowerSummary(manual)];
   // Profile photos have an independent fast path; a slow image must not hold up fresh numbers.
-  void loadStoredAvatars();void loadProfileAvatars(true);
+  void loadProfileAvatars(manual);
   if(handle)tasks.push(loadHistory(handle,true));
   if(selected)tasks.push(loadSocialSnapshots(selected,true),loadFollowerDetails(selected,true));
   if(selected&&detail.querySelector('.tiktok-metrics'))tasks.push(loadTikTokMetrics(selected.id));
@@ -2808,14 +2828,14 @@ function refreshVisibleInstagram(event) {
       const type=queuedManual?'click':'startup';queuedManual=false;queuedForeground=false;refreshVisibleInstagram({type});return;
     }
     syncRefreshStatus(false);
-    if(foreground&&foregroundCheck&&[...foregroundCheck.values()].includes('fallback')){
+    if((foreground||manual)&&foregroundCheck&&[...foregroundCheck.values()].includes('fallback')){
       clearTimeout(retryTimer);retryTimer=setTimeout(()=>{if(!document.hidden)refreshVisibleInstagram({type:'retry'});},20000);
     }
   });
   return refreshTask;
 }
 const refreshStatusStyle=document.createElement('style');
-refreshStatusStyle.textContent='#refresh{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:8.2em}#refresh[aria-busy=true]::before{content:"";width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:login-spin .75s linear infinite;flex:none}.fresh-note{padding:12px 14px;color:var(--accent-ink);font-size:14px;border:1px solid rgba(130,140,180,.28);border-radius:12px}.fresh-note[hidden]{display:none!important}#ranking-home[data-fresh=pending] #rank-panels,#ranking-home[data-fresh=pending] #ranking-date,#ranking-home[data-fresh=pending] #ranking-status,#person-detail[data-fresh=pending] #person-content{display:none}#directory[data-fresh=pending] .member .value,#directory[data-fresh=pending] .member-metrics{visibility:hidden}@media(prefers-reduced-motion:reduce){#refresh[aria-busy=true]::before{animation:none}}';
+refreshStatusStyle.textContent='#refresh{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:8.2em}#refresh[aria-busy=true]::before{content:"";width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:login-spin .75s linear infinite;flex:none}.fresh-note{padding:12px 14px;color:var(--accent-ink);font-size:14px;border:1px solid rgba(130,140,180,.28);border-radius:12px}.fresh-note[hidden]{display:none!important}@media(prefers-reduced-motion:reduce){#refresh[aria-busy=true]::before{animation:none}}';
 document.head.append(refreshStatusStyle);
 syncRefreshStatus();
 refreshInstagram.addEventListener('click',refreshVisibleInstagram);
@@ -2823,11 +2843,12 @@ document.addEventListener('visibilitychange',refreshVisibleInstagram);
 window.addEventListener('pageshow',event=>{if(event.persisted)refreshVisibleInstagram(event);});
 window.addEventListener('focus',refreshVisibleInstagram);
 setInterval(refreshVisibleInstagram,5*60*1000);
-// Begin the foreground read before the first rendering of numbers.
-refreshVisibleInstagram({type:'startup'});
+// Render the device cache immediately; network checks never hide it.
+foregroundCheck=new Map();
 showDetail();
 if(roster.length)showRoster();
 renderFetchStatus();
+setTimeout(()=>refreshVisibleInstagram({type:'startup'}),0);
 void nativePromotionFetch(PROMOTION_API+'/health',{cache:'no-store'}).then(r=>r.json()).then(h=>{byId('migration-notice').hidden=h.status==='connected'&&h.sheetWritesEnabled===true;}).catch(()=>{});
 </script></html>
 
